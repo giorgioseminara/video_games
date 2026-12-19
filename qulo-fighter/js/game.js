@@ -37,9 +37,10 @@
       accent: '#ffd43b',
       shorts: '#1c1f24',
       skin: '#e0a97e',
-      specialName: 'ONDA DEL FAUNO',
-      projColor: '#4cff7a',
-      projCore: '#eaffb0',
+      specialName: 'BLATTA VOLANTE',
+      projKind: 'blatta',
+      projColor: '#7acc3d',
+      projCore: '#d8ff99',
       hasChain: true,
       headFacing: 1,
       // Allineamento del viso nel PNG (coordinate dell'immagine originale, non specchiata):
@@ -61,9 +62,10 @@
       accent: '#ffffff',
       shorts: '#1b1b22',
       skin: '#dfa67c',
-      specialName: 'CROCE CALONNO',
-      projColor: '#ffbf2e',
-      projCore: '#fff7cc',
+      specialName: 'BANANA VOLANTE',
+      projKind: 'banana',
+      projColor: '#ffe135',
+      projCore: '#fff7b2',
       hasChain: false,
       headFacing: -1,
       headAxisDeg: -14.5,
@@ -125,6 +127,74 @@
       g.gain.setValueAtTime(0.14, now);
       g.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
       osc.connect(g); osc.start(now); osc.stop(now + 0.07);
+    } else if (type === 'special_banana') {
+      // Cartoon spinning banana slide-whistle + boomerang whoosh ("zwoooip!")
+      const osc = ac.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(340, now);
+      osc.frequency.exponentialRampToValueAtTime(1180, now + 0.11);
+      osc.frequency.exponentialRampToValueAtTime(480, now + 0.21);
+      osc.frequency.exponentialRampToValueAtTime(860, now + 0.29);
+      g.gain.setValueAtTime(0.20, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.30);
+      osc.connect(g); osc.start(now); osc.stop(now + 0.30);
+
+      // Subtle playful sine harmonic for classic slip-whistle feel
+      const osc2 = ac.createOscillator();
+      const g2 = ac.createGain();
+      osc2.type = 'sine';
+      osc2.frequency.setValueAtTime(680, now);
+      osc2.frequency.exponentialRampToValueAtTime(1750, now + 0.12);
+      osc2.frequency.exponentialRampToValueAtTime(620, now + 0.26);
+      g2.gain.setValueAtTime(0.09, now);
+      g2.gain.exponentialRampToValueAtTime(0.001, now + 0.27);
+      osc2.connect(g2); g2.connect(ac.destination);
+      osc2.start(now); osc2.stop(now + 0.27);
+    } else if (type === 'special_blatta') {
+      // Flying cockroach wing-buzz + rapid skittering flutter ("bzzzz-tzz!")
+      const osc = ac.createOscillator();
+      const lfo = ac.createOscillator();
+      const lfoGain = ac.createGain();
+      const bp = ac.createBiquadFilter();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(155, now);
+      osc.frequency.linearRampToValueAtTime(225, now + 0.14);
+      osc.frequency.linearRampToValueAtTime(135, now + 0.32);
+
+      // Rapid wing-flutter modulation
+      lfo.type = 'square';
+      lfo.frequency.setValueAtTime(46, now);
+      lfoGain.gain.setValueAtTime(65, now);
+      lfo.connect(lfoGain);
+      lfoGain.connect(osc.frequency);
+
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(950, now);
+      bp.Q.setValueAtTime(2.2, now);
+
+      g.gain.setValueAtTime(0.22, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+      osc.connect(bp); bp.connect(g);
+      osc.start(now); lfo.start(now);
+      osc.stop(now + 0.32); lfo.stop(now + 0.32);
+
+      // Crisp short insect-chitter noise burst
+      const buf = ac.createBuffer(1, Math.floor(ac.sampleRate * 0.18), ac.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) {
+        const pulse = Math.sin((i / ac.sampleRate) * 2 * Math.PI * 38) > 0 ? 1 : 0.25;
+        data[i] = (Math.random() * 2 - 1) * pulse * (1 - i / data.length);
+      }
+      const noise = ac.createBufferSource();
+      noise.buffer = buf;
+      const hp = ac.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.setValueAtTime(2400, now);
+      const ng = ac.createGain();
+      ng.gain.setValueAtTime(0.11, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+      noise.connect(hp); hp.connect(ng); ng.connect(ac.destination);
+      noise.start(now);
     } else if (type === 'special') {
       const osc = ac.createOscillator();
       osc.type = 'sawtooth';
@@ -241,6 +311,9 @@
 
   // --- GAME STATE ---
   let mode = 'menu'; // 'menu' | 'cpu' | '2p' | 'net-host' | 'net-guest'
+  let pendingMode = 'cpu';
+  let selectedRoster = ['verde', 'rosso'];
+  let activeSelectSlot = 0; // 0 = P1, 1 = P2/CPU
   let gameTime = 0;
   let roundNum = 1;
   let roundTimer = 99;
@@ -297,8 +370,8 @@
     document.getElementById('shell').classList.add('in-match');
     roundNum = 1;
     fighters = [
-      createFighter(0, 'verde', STAGE_W / 2 - 190, 1),
-      createFighter(1, 'rosso', STAGE_W / 2 + 190, -1)
+      createFighter(0, selectedRoster[0], STAGE_W / 2 - 190, 1),
+      createFighter(1, selectedRoster[1], STAGE_W / 2 + 190, -1)
     ];
     startRound();
   }
@@ -567,20 +640,22 @@
       // Projectile spawn on special
       if (f.moveName === 'special' && !f.moveHitDone && f.stateTime >= m.startup) {
         f.moveHitDone = true;
+        const projKind = f.cfg.projKind || (f.rosterKey === 'rosso' ? 'banana' : 'blatta');
         projectiles.push({
           owner: f.slot,
           x: f.x + f.facing * 54,
           y: f.y - 114,
           vx: f.facing * 590,
+          dir: f.facing,
           color: f.cfg.projColor,
           core: f.cfg.projCore,
           dmg: m.dmg,
           chip: m.chip,
           life: 2.2,
-          isCross: f.rosterKey === 'rosso'
+          kind: projKind
         });
-        playSfx('special');
-        emitNetEvent('special', { slot: f.slot });
+        playSfx('special_' + projKind);
+        emitNetEvent('special', { slot: f.slot, kind: projKind });
       }
       // Melee hitbox check
       else if (f.moveName !== 'special' && !f.moveHitDone &&
@@ -1255,31 +1330,172 @@
     ctx.restore();
   }
 
+  function drawBananaProjectile() {
+    // Subtle golden speed aura for readability over stage
+    const grad = ctx.createRadialGradient(0, 0, 4, 0, 0, 26);
+    grad.addColorStop(0, 'rgba(255, 245, 160, 0.55)');
+    grad.addColorStop(1, 'rgba(255, 225, 53, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath(); ctx.arc(0, 0, 26, 0, Math.PI * 2); ctx.fill();
+
+    // Curved cartoon banana body
+    ctx.beginPath();
+    ctx.moveTo(-14, -14);
+    ctx.bezierCurveTo(6, -10, 14, 4, 10, 17);
+    ctx.bezierCurveTo(-2, 16, -15, 6, -14, -14);
+    ctx.closePath();
+    ctx.fillStyle = '#ffe135';
+    ctx.fill();
+
+    // Lower shading ridge
+    ctx.save();
+    ctx.clip();
+    ctx.beginPath();
+    ctx.moveTo(-16, -12);
+    ctx.bezierCurveTo(-6, 4, 4, 12, 14, 15);
+    ctx.lineTo(14, 24);
+    ctx.lineTo(-22, 20);
+    ctx.closePath();
+    ctx.fillStyle = '#e0a800';
+    ctx.fill();
+    // Gloss highlight
+    ctx.strokeStyle = 'rgba(255, 255, 230, 0.75)';
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-7, -8);
+    ctx.quadraticCurveTo(3, -1, 5, 9);
+    ctx.stroke();
+    ctx.restore();
+
+    // Crisp comic outline
+    ctx.beginPath();
+    ctx.moveTo(-14, -14);
+    ctx.bezierCurveTo(6, -10, 14, 4, 10, 17);
+    ctx.bezierCurveTo(-2, 16, -15, 6, -14, -14);
+    ctx.closePath();
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 2.8;
+    ctx.stroke();
+
+    // Brown stem (top) & dark tip (bottom)
+    ctx.fillStyle = '#5c3317';
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(-17, -18, 6, 7, 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#3d200c';
+    ctx.beginPath();
+    ctx.arc(10, 17, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function drawBlattaProjectile() {
+    // Subtle toxic-green readability halo over dark bushes/wall
+    const grad = ctx.createRadialGradient(0, 0, 4, 0, 0, 28);
+    grad.addColorStop(0, 'rgba(170, 255, 90, 0.42)');
+    grad.addColorStop(1, 'rgba(122, 204, 61, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath(); ctx.arc(0, 0, 28, 0, Math.PI * 2); ctx.fill();
+
+    // 6 animated wiggling legs (3 upper, 3 lower)
+    ctx.strokeStyle = '#1e0d05';
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    const legXs = [-9, -1, 7];
+    for (let i = 0; i < 3; i++) {
+      const lx = legXs[i];
+      const wig = Math.sin(gameTime * 52 + i * 2.1) * 3.5;
+      // Top leg
+      ctx.beginPath();
+      ctx.moveTo(lx, -7);
+      ctx.lineTo(lx - 4 + wig, -15);
+      ctx.lineTo(lx - 9 + wig, -17);
+      ctx.stroke();
+      // Bottom leg
+      ctx.beginPath();
+      ctx.moveTo(lx, 7);
+      ctx.lineTo(lx - 4 - wig, 15);
+      ctx.lineTo(lx - 9 - wig, 17);
+      ctx.stroke();
+    }
+
+    // 2 long twitching antennae extending forward (+X)
+    const antWig = Math.sin(gameTime * 36) * 3;
+    ctx.strokeStyle = '#241005';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(15, -3);
+    ctx.quadraticCurveTo(23, -12 + antWig, 30, -10 + antWig);
+    ctx.moveTo(15, 3);
+    ctx.quadraticCurveTo(23, 12 - antWig, 30, 10 - antWig);
+    ctx.stroke();
+
+    // Glossy chestnut-brown oval abdomen/shell
+    ctx.fillStyle = '#6b3315';
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.ellipse(-2, 0, 16, 10, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Carapace segments & wing split line
+    ctx.strokeStyle = '#3b1808';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(-16, 0); ctx.lineTo(8, 0);
+    ctx.moveTo(-10, -8); ctx.lineTo(-10, 8);
+    ctx.moveTo(-3, -9); ctx.lineTo(-3, 9);
+    ctx.stroke();
+
+    // Pronotum (darker front shield)
+    ctx.fillStyle = '#4a200b';
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.ellipse(9, 0, 7, 8.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Glossy shell highlight
+    ctx.fillStyle = 'rgba(255, 225, 195, 0.38)';
+    ctx.beginPath();
+    ctx.ellipse(-5, -4, 7, 2.4, -0.15, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Head + tiny bright eyes
+    ctx.fillStyle = '#2c1206';
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(15, 0, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffe866';
+    ctx.beginPath();
+    ctx.arc(16.5, -2, 1.4, 0, Math.PI * 2);
+    ctx.arc(16.5, 2, 1.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
   function drawProjectiles() {
     for (const p of projectiles) {
       const sx = p.x - cameraX;
+      const dir = p.dir || (p.vx >= 0 ? 1 : -1);
       ctx.save();
       ctx.translate(sx, p.y);
-      const pulse = 1 + Math.sin(gameTime * 35) * 0.14;
-      ctx.scale(pulse, pulse);
-
-      // Outer energy glow
-      const grad = ctx.createRadialGradient(0, 0, 4, 0, 0, 28);
-      grad.addColorStop(0, p.core);
-      grad.addColorStop(0.5, p.color);
-      grad.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = grad;
-      ctx.beginPath(); ctx.arc(0, 0, 28, 0, Math.PI * 2); ctx.fill();
-
-      // Core symbol (cross for Calonno, glowing orb for Fauni)
-      ctx.fillStyle = p.core;
-      ctx.strokeStyle = '#111';
-      ctx.lineWidth = 2;
-      if (p.isCross) {
-        ctx.fillRect(-4, -14, 8, 28);
-        ctx.fillRect(-11, -6, 22, 7);
+      if (p.kind === 'banana') {
+        ctx.rotate(gameTime * 15 * dir);
+        drawBananaProjectile();
       } else {
-        ctx.beginPath(); ctx.arc(0, 0, 12, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.scale(dir, 1);
+        ctx.rotate(Math.sin(gameTime * 42) * 0.09);
+        drawBlattaProjectile();
       }
       ctx.restore();
     }
@@ -1990,7 +2206,7 @@
         r: f.rounds, s: f.state, st: +f.stateTime.toFixed(3), mn: f.moveName,
         fl: +f.flashTimer.toFixed(2), cc: f.comboCount, ct: +f.comboTimer.toFixed(2)
       })),
-      pr: projectiles.map(p => ({ x: Math.round(p.x), y: Math.round(p.y), c: p.color, cr: p.core, x2: p.isCross })),
+      pr: projectiles.map(p => ({ x: Math.round(p.x), y: Math.round(p.y), d: p.dir || 1, c: p.color, cr: p.core, k: p.kind })),
       ev: netEventsQueue
     });
     netEventsQueue = [];
@@ -2012,12 +2228,12 @@
       f.rounds = d.r; f.state = d.s; f.stateTime = d.st; f.moveName = d.mn;
       f.flashTimer = d.fl; f.comboCount = d.cc || 0; f.comboTimer = d.ct || 0;
     });
-    projectiles = s.pr.map(p => ({ x: p.x, y: p.y, color: p.c, core: p.cr, isCross: p.x2 }));
+    projectiles = s.pr.map(p => ({ x: p.x, y: p.y, dir: p.d || 1, color: p.c, core: p.cr, kind: p.k || 'blatta' }));
 
     if (s.ev && s.ev.length) {
       for (const e of s.ev) {
         if (e.type === 'hit') applyHitFeedback(e.data.tier, e.data.hx, e.data.hy, e.data.blocked, e.data.isKo);
-        else if (e.type === 'special') playSfx('special');
+        else if (e.type === 'special') playSfx(e.data && e.data.kind ? 'special_' + e.data.kind : 'special');
         else if (e.type === 'round') playSfx('round');
       }
     }
@@ -2034,10 +2250,100 @@
     document.getElementById('end-overlay').classList.remove('hidden');
   }
 
+  // --- CHARACTER SELECT SCREEN ---
+  function renderSelectUI() {
+    const grid = document.getElementById('roster-grid');
+    if (!grid) return;
+    const keysList = Object.keys(ROSTER);
+
+    // Update VS preview cards
+    [0, 1].forEach((slot) => {
+      const key = selectedRoster[slot];
+      const cfg = ROSTER[key];
+      const imgEl = document.getElementById('fp-img-' + (slot + 1));
+      const nameEl = document.getElementById('fp-name-' + (slot + 1));
+      const specEl = document.getElementById('fp-spec-' + (slot + 1));
+      const cardEl = document.getElementById('preview-p' + (slot + 1));
+      if (imgEl && window.QF && QF.HEAD_SRC && QF.HEAD_SRC[key]) {
+        imgEl.src = QF.HEAD_SRC[key];
+        const desiredFacing = slot === 0 ? 1 : -1;
+        imgEl.style.transform = ((cfg.headFacing || 1) !== desiredFacing) ? 'scaleX(-1)' : '';
+      }
+      if (nameEl) nameEl.textContent = cfg.name;
+      if (specEl) specEl.textContent = '★ ' + cfg.specialName;
+      if (cardEl) cardEl.classList.toggle('active-slot', activeSelectSlot === slot);
+    });
+
+    const p2Label = document.getElementById('fp-slot-2');
+    if (p2Label) p2Label.textContent = pendingMode === 'cpu' ? 'AVVERSARIO (CPU)' : 'GIOCATORE 2 (P2)';
+
+    // Build dynamic roster grid
+    grid.innerHTML = '';
+    keysList.forEach((key) => {
+      const cfg = ROSTER[key];
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'roster-card';
+      if (selectedRoster[0] === key) card.classList.add('sel-p1');
+      if (selectedRoster[1] === key) card.classList.add('sel-p2');
+
+      if (selectedRoster[0] === key) {
+        const t1 = document.createElement('span');
+        t1.className = 'rc-tag t1';
+        t1.textContent = 'P1';
+        card.appendChild(t1);
+      }
+      if (selectedRoster[1] === key) {
+        const t2 = document.createElement('span');
+        t2.className = 'rc-tag t2';
+        t2.textContent = pendingMode === 'cpu' ? 'CPU' : 'P2';
+        card.appendChild(t2);
+      }
+
+      const img = document.createElement('img');
+      if (window.QF && QF.HEAD_SRC && QF.HEAD_SRC[key]) img.src = QF.HEAD_SRC[key];
+      img.alt = cfg.name;
+      card.appendChild(img);
+
+      const nm = document.createElement('div');
+      nm.className = 'rc-name';
+      nm.textContent = cfg.name;
+      card.appendChild(nm);
+
+      const tm = document.createElement('div');
+      tm.className = 'rc-team';
+      tm.textContent = cfg.team;
+      card.appendChild(tm);
+
+      card.onclick = () => {
+        ensureAudio();
+        playSfx('block');
+        selectedRoster[activeSelectSlot] = key;
+        if (activeSelectSlot === 0) activeSelectSlot = 1;
+        renderSelectUI();
+      };
+      grid.appendChild(card);
+    });
+  }
+
+  function openCharacterSelect(targetMode) {
+    pendingMode = targetMode;
+    activeSelectSlot = 0;
+    document.getElementById('shell').classList.remove('in-match');
+    document.getElementById('menu-overlay').classList.add('hidden');
+    document.getElementById('end-overlay').classList.add('hidden');
+    document.getElementById('lobby-overlay').classList.add('hidden');
+    document.getElementById('select-mode-sub').textContent =
+      (targetMode === 'cpu' ? '1P VS CPU' : '2P LOCALE') + ' • PIAZZALE QULO';
+    renderSelectUI();
+    document.getElementById('select-overlay').classList.remove('hidden');
+  }
+
   function backToMenu() {
     closeNet();
     mode = 'menu';
     document.getElementById('shell').classList.remove('in-match');
+    document.getElementById('select-overlay').classList.add('hidden');
     document.getElementById('lobby-overlay').classList.add('hidden');
     document.getElementById('end-overlay').classList.add('hidden');
     document.getElementById('menu-overlay').classList.remove('hidden');
@@ -2048,13 +2354,29 @@
 
   document.getElementById('play-cpu').onclick = () => {
     ensureAudio();
-    document.getElementById('menu-overlay').classList.add('hidden');
-    resetMatch('cpu');
+    openCharacterSelect('cpu');
   };
   document.getElementById('play-2p').onclick = () => {
     ensureAudio();
-    document.getElementById('menu-overlay').classList.add('hidden');
-    resetMatch('2p');
+    openCharacterSelect('2p');
+  };
+  document.getElementById('preview-p1').onclick = () => { activeSelectSlot = 0; renderSelectUI(); };
+  document.getElementById('preview-p2').onclick = () => { activeSelectSlot = 1; renderSelectUI(); };
+  document.getElementById('btn-swap-picks').onclick = () => {
+    ensureAudio();
+    playSfx('block');
+    selectedRoster = [selectedRoster[1], selectedRoster[0]];
+    renderSelectUI();
+  };
+  document.getElementById('btn-start-fight').onclick = () => {
+    ensureAudio();
+    document.getElementById('select-overlay').classList.add('hidden');
+    resetMatch(pendingMode);
+  };
+  document.getElementById('select-back').onclick = backToMenu;
+  document.getElementById('btn-end-select').onclick = () => {
+    ensureAudio();
+    openCharacterSelect(mode === '2p' ? '2p' : 'cpu');
   };
   document.getElementById('play-net').onclick = () => {
     ensureAudio();
