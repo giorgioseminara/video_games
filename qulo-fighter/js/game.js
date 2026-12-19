@@ -20,28 +20,47 @@
   // --- ASSETS ---
   const imgArena = new Image();
   if (window.QF && QF.ARENA_SRC) imgArena.src = QF.ARENA_SRC;
-  const imgHeads = { verde: new Image(), rosso: new Image() };
+  const imgHeads = Object.create(null);
   if (window.QF && QF.HEAD_SRC) {
-    imgHeads.verde.src = QF.HEAD_SRC.verde;
-    imgHeads.rosso.src = QF.HEAD_SRC.rosso;
+    for (const key of Object.keys(QF.HEAD_SRC)) {
+      const img = new Image();
+      img.src = QF.HEAD_SRC[key];
+      imgHeads[key] = img;
+    }
   }
 
-  // --- FIGHTER ROSTER (Prototipo: i due Capitani) ---
-  const ROSTER = {
-    verde: {
-      id: 'verde',
-      name: 'CAP. FAUNI',
+  // --- TEAMS & FIGHTER ROSTER (data-driven) ---
+  const TEAMS = {
+    fauni: {
       team: 'FAUNI FACETI',
       jersey: '#22b14c',
       jerseyDark: '#136b2c',
       accent: '#ffd43b',
       shorts: '#1c1f24',
-      skin: '#e0a97e',
+      skin: '#e0a97e'
+    },
+    calonno: {
+      team: 'PADRE CALONNO',
+      jersey: '#a81c2b',
+      jerseyDark: '#630e17',
+      accent: '#ffffff',
+      shorts: '#1b1b22',
+      skin: '#dfa67c'
+    }
+  };
+
+  function makeRosterEntry(id, teamKey, overrides) {
+    return Object.assign({ id, teamKey, accessories: [] }, TEAMS[teamKey], overrides);
+  }
+
+  const ROSTER = {
+    verde: makeRosterEntry('verde', 'fauni', {
+      name: 'CAP. FAUNI',
       specialName: 'BLATTA VOLANTE',
       projKind: 'blatta',
       projColor: '#7acc3d',
       projCore: '#d8ff99',
-      hasChain: true,
+      accessories: ['chain'],
       headFacing: 1,
       // Allineamento del viso nel PNG (coordinate dell'immagine originale, non specchiata):
       // headAxisDeg = inclinazione dell'asse fronte-mento (+ = cima verso destra), misurata su occhi e mento;
@@ -52,27 +71,21 @@
       headAxisDeg: 0,
       chinU: 0.42,
       chinV: 0.773
-    },
-    rosso: {
-      id: 'rosso',
+    }),
+    rosso: makeRosterEntry('rosso', 'calonno', {
       name: 'CAP. CALONNO',
-      team: 'PADRE CALONNO',
-      jersey: '#a81c2b',
-      jerseyDark: '#630e17',
-      accent: '#ffffff',
-      shorts: '#1b1b22',
-      skin: '#dfa67c',
       specialName: 'BANANA VOLANTE',
       projKind: 'banana',
       projColor: '#ffe135',
       projCore: '#fff7b2',
-      hasChain: false,
       headFacing: -1,
       headAxisDeg: -14.5,
       chinU: 0.53,
       chinV: 0.779
-    }
+    })
   };
+  const ROSTER_KEYS = Object.keys(ROSTER);
+  const DEFAULT_ROSTER = [ROSTER_KEYS[0], ROSTER_KEYS[1] || ROSTER_KEYS[0]];
 
   // --- OPTIONS / ACCESSIBILITY (game-feel) ---
   const opts = { audio: true, crt: true, shake: true, touch: false };
@@ -312,7 +325,7 @@
   // --- GAME STATE ---
   let mode = 'menu'; // 'menu' | 'cpu' | '2p' | 'net-host' | 'net-guest'
   let pendingMode = 'cpu';
-  let selectedRoster = ['verde', 'rosso'];
+  let selectedRoster = DEFAULT_ROSTER.slice();
   let activeSelectSlot = 0; // 0 = P1, 1 = P2/CPU
   let gameTime = 0;
   let roundNum = 1;
@@ -640,7 +653,7 @@
       // Projectile spawn on special
       if (f.moveName === 'special' && !f.moveHitDone && f.stateTime >= m.startup) {
         f.moveHitDone = true;
-        const projKind = f.cfg.projKind || (f.rosterKey === 'rosso' ? 'banana' : 'blatta');
+        const projKind = f.cfg.projKind;
         projectiles.push({
           owner: f.slot,
           x: f.x + f.facing * 54,
@@ -1248,8 +1261,8 @@
     ctx.stroke();
     ctx.restore();
 
-    // Gold chain for Capitano Fauni (cleanly below U-neck scoop)
-    if (c.hasChain) {
+    // Accessories (e.g. gold chain cleanly below U-neck scoop)
+    if (c.accessories && c.accessories.includes('chain')) {
       ctx.strokeStyle = '#ffd43b';
       ctx.lineWidth = 3;
       ctx.beginPath();
@@ -2168,8 +2181,8 @@
         document.getElementById('lobby-overlay').classList.add('hidden');
         document.getElementById('end-overlay').classList.add('hidden');
         fighters = [
-          createFighter(0, 'verde', STAGE_W / 2 - 190, 1),
-          createFighter(1, 'rosso', STAGE_W / 2 + 190, -1)
+          createFighter(0, DEFAULT_ROSTER[0], STAGE_W / 2 - 190, 1),
+          createFighter(1, DEFAULT_ROSTER[1], STAGE_W / 2 + 190, -1)
         ];
         mode = 'net-guest';
         document.getElementById('shell').classList.add('in-match'); // barra opzioni in basso come sull'host
@@ -2241,7 +2254,7 @@
       f.rounds = d.r; f.state = d.s; f.stateTime = d.st; f.moveName = d.mn;
       f.flashTimer = d.fl; f.comboCount = d.cc || 0; f.comboTimer = d.ct || 0;
     });
-    projectiles = s.pr.map(p => ({ x: p.x, y: p.y, dir: p.d || 1, color: p.c, core: p.cr, kind: p.k || 'blatta' }));
+    projectiles = s.pr.map(p => ({ x: p.x, y: p.y, dir: p.d || 1, color: p.c, core: p.cr, kind: p.k }));
 
     if (s.ev && s.ev.length) {
       for (const e of s.ev) {
