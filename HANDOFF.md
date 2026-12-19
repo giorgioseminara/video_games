@@ -43,7 +43,7 @@ Deve girare nel browser, avere multiplayer online 1v1 e poter essere incorporato
   - Note minori osservate: se il K.O. avviene al bordo sinistro, lo scivolamento può spingere parzialmente la testa del K.O. fuori schermo; il sottotitolo del banner vittoria può sovrapporsi al pugno alzato se P1 è al centro.
 - **Verificato dopo refactoring data-driven (`http://localhost:8766`, 1280×720, zero errori in console):**
   - `1P vs CPU`: selezione, avvio, lancio speciale (blatta), uscita al menu.
-  - `2P LOCALE` con `SCAMBIA P1 ↔ P2`: `CAP. CALONNO` su P1 (banana) vs `CAP. FAUNI` su P2 (blatta), partita completa (2–0), `RIVINCITA` con personaggi scambiati mantenuti, uscita al menu.
+  - `2P LOCALE` con `SCAMBIA P1 ↔ P2`: `CAPIE` su P1 (banana) vs `CAPELLONI` su P2 (blatta), partita completa (2–0), `RIVINCITA` con personaggi scambiati mantenuti, uscita al menu.
   - **Online 1v1 (due schede via PeerJS con `?room=`):** host + guest connessi con personaggi scambiati sincronizzati sul guest (`rk`), partita completa (2–0), `RIVINCITA` sincronizzata su entrambe le schede, uscita pulita.
   - Menu e box controlli aggiornati (`QULO FIGHTER / ★ PIAZZALE QULO ★`, `GIOCATORE 1 (P1)` / `GIOCATORE 2 (P2)`).
 - **Limiti noti dell'online:** canale non affidabile (`reliable: false`: eventi e richiesta di rivincita possono perdersi); se la scheda dell'host va in secondo piano la partita si ferma; il guest vede i propri comandi con il ritardo di andata e ritorno, senza interpolazione; un terzo giocatore con lo stesso codice prende il posto del guest.

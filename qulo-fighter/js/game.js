@@ -55,7 +55,7 @@
 
   const ROSTER = {
     verde: makeRosterEntry('verde', 'fauni', {
-      name: 'CAP. FAUNI',
+      name: 'CAPELLONI',
       specialName: 'BLATTA VOLANTE',
       projKind: 'blatta',
       projColor: '#7acc3d',
@@ -73,7 +73,7 @@
       chinV: 0.773
     }),
     rosso: makeRosterEntry('rosso', 'calonno', {
-      name: 'CAP. CALONNO',
+      name: 'IL CAPIETANO',
       specialName: 'BANANA VOLANTE',
       projKind: 'banana',
       projColor: '#ffe135',
