@@ -1,0 +1,40 @@
+{
+  "source": "locandina.jpg",
+  "outline_radius": 4.5,
+  "aa_width": 1.2,
+  "margin_px": 4,
+  "heads": [
+    {
+      "key": "verde",
+      "crop": [75, 65, 245, 275],
+      "rotate_deg": 0,
+      "bg_mode": "green",
+      "head_facing": 1,
+      "neck_cut_y": 190,
+      "neck_extend_px": 22,
+      "exclude_rects": [
+        [138, 85, 170, 210]
+      ],
+      "cut_lines": [
+        { "side": "left",  "x0": 28,  "y0": 148, "x1": 54, "y1": 190 },
+        { "side": "right", "x0": 102, "y0": 162, "x1": 90, "y1": 190 }
+      ]
+    },
+    {
+      "key": "rosso",
+      "crop": [580, 65, 750, 275],
+      "rotate_deg": 0,
+      "bg_mode": "red",
+      "head_facing": -1,
+      "neck_cut_y": 190,
+      "neck_extend_px": 22,
+      "exclude_rects": [
+        [0, 85, 14, 210]
+      ],
+      "cut_lines": [
+        { "side": "right", "x0": 130, "y0": 152, "x1": 110, "y1": 190 },
+        { "side": "left",  "x0": 54,  "y0": 166, "x1": 60,  "y1": 190 }
+      ]
+    }
+  ]
+}
