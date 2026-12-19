@@ -33,12 +33,18 @@ Deve girare nel browser, avere multiplayer online 1v1 e poter essere incorporato
 - Nota: il repo su GitHub è **privato**; GitHub Pages gratuito richiede un repo pubblico (alternative: Netlify Drop, itch.io).
 
 ## Stato di verifica (onesto)
-- `node --check` superato su game.js, heads.js, arena.js.
-- **Nessun playtest in browser eseguito**: va provato (menu, 1P vs CPU, 2P, online tra due browser, touch). Possibili bug non verificati in combattimento, sincronizzazione online e rendering delle teste.
-- Dal commit risulta un `game.js` più lungo di quello scritto in chat (1481 righe): controllare che il file corrisponda a quanto atteso.
+- **Verificato in browser (`http://localhost:8765`, modalità `2P LOCALE`, 1280×720, zero errori in console):**
+  - Ritagli teste da `locandina.jpg` (`head_verde_cut.png` 148×211, `head_rosso_cut.png` 142×214): margini trasparenti >= 4 px, nessun bordo tagliato né alone colorato, contorno `#111` con anti-alias (~520 px semitrasparenti per testa) e collo che entra nello scollo a U della maglia. Limite noto: la parte bassa del collo è la stessa riga di pixel ripetuta (cilindro a righe verticali, quasi tutto nascosto dalla maglia) e nel verde resta un piccolo scalino sotto la mascella a destra: da rifinire quando si ritagliano gli altri personaggi.
+  - Asse del viso allineato all'asse del busto: nel poster il viso del rosso è inclinato di circa 14,5°, quello del verde (di 3/4) è già quasi verticale. `ROSTER` in `game.js` ha per ogni personaggio `headAxisDeg` (inclinazione fronte-mento nel PNG, + = cima verso destra), `chinU` (aggancio orizzontale: per un viso di 3/4 usare il baricentro del cranio, non il mento, che sta più avanti) e `chinV` (altezza del mento): la testa viene raddrizzata attorno a quel punto, appoggiato allo scollo. Per i nuovi personaggi vanno misurati questi tre valori e controllati a occhio in gioco: sui visi di 3/4 la linea degli occhi inganna (per il verde dava 6,5° che in gioco facevano pendere la testa indietro).
+  - Proporzioni ~1:4 (testa 44 px, spalle 58 px, busto allungato), pivot di rotazione alla base del collo, compensazione inversa dello squash & stretch al salto/atterraggio (volto indeformato).
+  - Stati verificati con screenshot: idle, camminata, accovacciata, salto, pugno, calcio, montante (colpo alla testa a segno), speciale, parata (0 danno), hitstun, scambio di lato dopo salto oltre l'avversario, K.O. con stelline orbitanti e posa vittoria.
+  - Pushbox (`minSep = 82`): nessun compenetramento dei volti nel corpo a corpo; hurtbox estesa fino alla cima della testa.
+  - HUD e barra utilità: ritratti completi fronte-mento, barre vita non coperte. In partita la barra utilità (MENU/AUDIO/CRT/SHAKE/TOUCH) sta in basso al centro, sempre visibile, su una riga sola e più piccola. Provata una tendina ⚙: scartata dall'utente perché costa un clic in più. Da controllare su telefono con i comandi touch attivi, perché i pulsanti negli angoli in basso potrebbero toccarsi.
+  - Note minori osservate: se il K.O. avviene al bordo sinistro, lo scivolamento può spingere parzialmente la testa del K.O. fuori schermo; il sottotitolo del banner vittoria può sovrapporsi al pugno alzato se P1 è al centro.
+- **Non ancora verificato in browser:** partita completa `1P vs CPU`, multiplayer online P2P tra due browser, controlli touch su mobile e audio (in ambiente headless/browser automatizzato).
 
 ## Prossimi passi
-1. Playtest in browser e correzione bug.
+1. Completare il playtest: `1P vs CPU`, online tra due browser, touch su telefono, audio (il `2P LOCALE` è già stato provato).
 2. Rinominare la cartella in `00-qulo-fighter` (`git mv`), aggiornare il link in `jimdo-widget.html`, commit `feat(street_fighter): ...` e push.
 3. Pubblicare il gioco su un hosting statico pubblico (GitHub Pages, Netlify Drop, itch.io) e incollare il widget in Jimdo.
 4. Aggiungere gli altri personaggi (8 giocatori + 2 mascotte) con nomi, caratteristiche e mosse speciali: l'utente ha detto di essere pronto a fornire nomi e soprannomi.
