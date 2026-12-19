@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>QULO FIGHTER '96 — Piazzale Qulo Edition</title>
+  <style>
+    :root {
+      --bg: #0c0b14;
+      --panel: #161426;
+      --gold: #ffcc00;
+      --red: #d92638;
+      --green: #2ecc51;
+      --text: #f5f5f7;
+    }
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      background: var(--bg); color: var(--text);
+      font-family: 'Impact', 'Arial Black', system-ui, sans-serif;
+      overflow: hidden;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+    }
+    #shell {
+      position: relative;
+      width: min(100vw, 177.78vh);
+      max-width: 1120px;
+      aspect-ratio: 16 / 9;
+      background: #000;
+      border: 3px solid #2b2845;
+      box-shadow: 0 12px 48px rgba(0,0,0,0.85);
+      overflow: hidden;
+    }
+    canvas#game {
+      display: block;
+      width: 100%;
+      height: 100%;
+      image-rendering: auto;
+    }
+    /* CRT Scanlines (toggleable) */
+    #shell.crt::after {
+      content: '';
+      position: absolute; inset: 0; pointer-events: none; z-index: 5;
+      background: repeating-linear-gradient(
+        to bottom,
+        rgba(0,0,0,0) 0px,
+        rgba(0,0,0,0) 2px,
+        rgba(0,0,0,0.18) 3px,
+        rgba(0,0,0,0.18) 4px
+      );
+    }
+    /* Top utility bar */
+    #topbar {
+      position: absolute; top: 6px; right: 8px; z-index: 30;
+      display: flex; gap: 6px;
+    }
+    .mini-btn {
+      background: rgba(12,11,20,0.78);
+      color: #ddd; border: 1px solid rgba(255,255,255,0.28);
+      border-radius: 4px; padding: 3px 8px;
+      font-family: system-ui, sans-serif; font-size: 11px; font-weight: 700;
+      cursor: pointer; letter-spacing: 0.4px;
+    }
+    .mini-btn:hover { background: rgba(255,204,0,0.22); border-color: var(--gold); color: #fff; }
+    .mini-btn.active { border-color: var(--gold); color: var(--gold); }
+
+    /* Overlays */
+    .overlay {
+      position: absolute; inset: 0; z-index: 20;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      background: radial-gradient(circle at center, rgba(16,12,28,0.72), rgba(6,5,12,0.92));
+      padding: 16px; text-align: center;
+    }
+    .overlay.hidden { display: none; }
+
+    .logo-sub {
+      font-family: system-ui, sans-serif; font-size: clamp(10px, 1.4vw, 13px);
+      letter-spacing: 4px; color: var(--gold); text-transform: uppercase; margin-bottom: 4px;
+    }
+    .logo-title {
+      font-size: clamp(28px, 6vw, 64px);
+      line-height: 0.95; letter-spacing: 2px; margin: 0;
+      background: linear-gradient(180deg, #fff6a9 0%, #ffcc00 45%, #ff5500 100%);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+      filter: drop-shadow(0 4px 0 #4a0d00) drop-shadow(0 8px 18px rgba(0,0,0,0.8));
+    }
+    .logo-edition {
+      font-family: system-ui, sans-serif; font-size: clamp(11px, 1.5vw, 15px);
+      font-weight: 800; color: #b9ffcb; letter-spacing: 2px;
+      margin: 6px 0 18px; text-shadow: 0 2px 6px #000;
+    }
+    .menu-grid {
+      display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-bottom: 14px;
+    }
+    .arcade-btn {
+      font-family: 'Impact', 'Arial Black', sans-serif;
+      font-size: clamp(14px, 2vw, 20px);
+      letter-spacing: 1.5px; padding: 10px 22px;
+      border: 2px solid #fff; border-radius: 6px; cursor: pointer;
+      color: #fff; text-shadow: 0 2px 0 rgba(0,0,0,0.7);
+      box-shadow: 0 4px 0 rgba(0,0,0,0.65);
+      transition: transform 0.08s, filter 0.08s;
+    }
+    .arcade-btn:hover { transform: translateY(-2px); filter: brightness(1.12); }
+    .arcade-btn:active { transform: translateY(1px); }
+    .btn-cpu { background: linear-gradient(180deg, #2ecc51, #198233); }
+    .btn-2p  { background: linear-gradient(180deg, #f39c12, #b85d00); }
+    .btn-net { background: linear-gradient(180deg, #d92638, #8c1220); }
+    .btn-sec { background: linear-gradient(180deg, #4b5563, #272c35); font-size: clamp(12px, 1.6vw, 16px); padding: 8px 16px; }
+
+    .controls-box {
+      font-family: system-ui, sans-serif; font-size: clamp(10px, 1.25vw, 13px);
+      background: rgba(0,0,0,0.58); border: 1px solid rgba(255,255,255,0.18);
+      border-radius: 8px; padding: 8px 14px; max-width: 760px; line-height: 1.5; color: #ddd;
+    }
+    .controls-box b { color: var(--gold); }
+    .badge-g { color: #5ef27c; font-weight: 800; }
+    .badge-r { color: #ff6b78; font-weight: 800; }
+
+    /* Online Lobby */
+    .lobby-card {
+      background: rgba(18, 16, 32, 0.94); border: 2px solid var(--gold);
+      border-radius: 10px; padding: 18px 22px; width: min(92%, 480px);
+      font-family: system-ui, sans-serif;
+    }
+    .lobby-card h2 {
+      font-family: 'Impact', 'Arial Black', sans-serif;
+      color: var(--gold); margin: 0 0 10px; letter-spacing: 1.5px; font-size: 24px;
+    }
+    .room-code {
+      font-family: monospace; font-size: 32px; font-weight: 900; letter-spacing: 6px;
+      color: #5ef27c; background: #0a0912; border: 1px dashed #5ef27c;
+      border-radius: 6px; padding: 8px 14px; margin: 10px 0; display: inline-block;
+    }
+    .lobby-row { display: flex; gap: 8px; justify-content: center; margin: 10px 0; flex-wrap: wrap; }
+    .code-input {
+      font-family: monospace; font-size: 20px; font-weight: 800; text-transform: uppercase;
+      letter-spacing: 4px; width: 130px; text-align: center;
+      padding: 8px; border-radius: 6px; border: 2px solid #666; background: #0a0912; color: #fff;
+    }
+    .status-line { font-size: 13px; color: #ffd966; min-height: 20px; margin-top: 8px; }
+
+    /* Touch Controls */
+    #touch-ui {
+      position: absolute; inset: 0; pointer-events: none; z-index: 15;
+      display: none;
+    }
+    #touch-ui.visible { display: block; }
+    .touch-pad {
+      position: absolute; bottom: 12px; left: 12px; pointer-events: auto;
+      display: grid; grid-template-columns: repeat(3, 46px); grid-template-rows: repeat(2, 46px); gap: 4px;
+    }
+    .touch-acts {
+      position: absolute; bottom: 12px; right: 12px; pointer-events: auto;
+      display: flex; gap: 8px; align-items: flex-end;
+    }
+    .tbtn {
+      width: 46px; height: 46px; border-radius: 50%;
+      background: rgba(255,255,255,0.16); border: 2px solid rgba(255,255,255,0.45);
+      color: #fff; font-weight: 900; font-size: 14px;
+      display: flex; align-items: center; justify-content: center;
+      touch-action: none;
+    }
+    .tbtn.act { width: 54px; height: 54px; font-size: 13px; }
+    .tbtn.punch { background: rgba(46,204,81,0.38); }
+    .tbtn.kick  { background: rgba(243,156,18,0.38); }
+    .tbtn.spec  { background: rgba(217,38,56,0.48); border-color: var(--gold); }
+    .tbtn:active { background: rgba(255,204,0,0.55); transform: scale(0.94); }
+  </style>
+</head>
+<body>
+  <div id="shell" class="crt">
+    <canvas id="game" width="960" height="540"></canvas>
+
+    <div id="topbar">
+      <button id="btn-menu-top" class="mini-btn" title="Torna al menu">MENU</button>
+      <button id="btn-audio" class="mini-btn active">AUDIO ON</button>
+      <button id="btn-crt" class="mini-btn active">CRT ON</button>
+      <button id="btn-shake" class="mini-btn active">SHAKE ON</button>
+      <button id="btn-touch" class="mini-btn">TOUCH</button>
+    </div>
+
+    <!-- MAIN MENU -->
+    <div id="menu-overlay" class="overlay">
+      <div class="logo-sub">QULO CUP 2026 • ARCADE EDITION</div>
+      <h1 class="logo-title">QULO FIGHTER '96</h1>
+      <div class="logo-edition">★ PIAZZALE QULO — CAPITANI EDITION ★</div>
+
+      <div class="menu-grid">
+        <button id="play-cpu" class="arcade-btn btn-cpu">1P VS CPU</button>
+        <button id="play-2p" class="arcade-btn btn-2p">2P LOCALE</button>
+        <button id="play-net" class="arcade-btn btn-net">ONLINE 1 VS 1</button>
+      </div>
+
+      <div class="controls-box">
+        <div><span class="badge-g">P1 CAPITANO FAUNI:</span> <b>W A S D</b> Muovi/Salta/Abbassa • <b>F</b> Pugno • <b>G</b> Calcio • <b>H</b> Mossa Speciale (o <b>↓ → F</b>) • <b>Indietro</b> Parata</div>
+        <div><span class="badge-r">P2 CAPITANO CALONNO:</span> <b>Frecce</b> Muovi/Salta • <b>J</b> (o 1) Pugno • <b>K</b> (o 2) Calcio • <b>L</b> (o 3) Speciale • <b>Gamepad</b> supportato</div>
+      </div>
+    </div>
+
+    <!-- ONLINE LOBBY -->
+    <div id="lobby-overlay" class="overlay hidden">
+      <div class="lobby-card">
+        <h2>ONLINE 1 VS 1 — PIAZZALE QULO</h2>
+        <div id="lobby-choice">
+          <p style="font-size:13px; color:#ccc; margin:0 0 12px;">
+            Sfida un amico da un altro browser (nessun server richiesto).
+          </p>
+          <div class="lobby-row">
+            <button id="net-host" class="arcade-btn btn-cpu">CREA STANZA (P1)</button>
+          </div>
+          <hr style="border:0; border-top:1px solid #333; margin:14px 0;">
+          <div class="lobby-row">
+            <input id="net-code-in" class="code-input" maxlength="4" placeholder="ABCD" />
+            <button id="net-join" class="arcade-btn btn-net">ENTRA (P2)</button>
+          </div>
+        </div>
+
+        <div id="lobby-waiting" class="hidden">
+          <div style="font-size:13px; color:#ccc;">Manda questo codice o il link al tuo avversario:</div>
+          <div id="room-code-display" class="room-code">----</div>
+          <div class="lobby-row">
+            <button id="copy-link-btn" class="arcade-btn btn-2p" style="font-size:14px; padding:8px 14px;">COPIA LINK INVITO</button>
+          </div>
+        </div>
+
+        <div id="net-status" class="status-line"></div>
+        <div class="lobby-row" style="margin-top:12px;">
+          <button id="lobby-back" class="arcade-btn btn-sec">INDIETRO</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- POST-MATCH OVERLAY -->
+    <div id="end-overlay" class="overlay hidden">
+      <div class="logo-sub" id="end-sub">PIAZZALE QULO • MATCH CONCLUSO</div>
+      <h1 class="logo-title" id="end-title">VITTORIA!</h1>
+      <div class="logo-edition" id="end-score">2 - 0</div>
+      <div class="menu-grid">
+        <button id="btn-rematch" class="arcade-btn btn-cpu">RIVINCITA</button>
+        <button id="btn-end-menu" class="arcade-btn btn-sec">MENU PRINCIPALE</button>
+      </div>
+    </div>
+
+    <!-- MOBILE TOUCH CONTROLS -->
+    <div id="touch-ui">
+      <div class="touch-pad">
+        <div></div>
+        <button class="tbtn" data-act="up">▲</button>
+        <div></div>
+        <button class="tbtn" data-act="left">◀</button>
+        <button class="tbtn" data-act="down">▼</button>
+        <button class="tbtn" data-act="right">▶</button>
+      </div>
+      <div class="touch-acts">
+        <button class="tbtn act punch" data-act="punch">PUG</button>
+        <button class="tbtn act kick" data-act="kick">CAL</button>
+        <button class="tbtn act spec" data-act="special">SPEC</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PeerJS per multiplayer online P2P -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="js/heads.js"></script>
+  <script src="js/arena.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>
