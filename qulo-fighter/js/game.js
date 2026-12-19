@@ -1,4 +1,4 @@
-/* QULO FIGHTER '96 — Piazzale Qulo Edition
+/* QULO FIGHTER — Piazzale Qulo Edition
  * Architettura basata sulle skill della repo:
  * - game-feel: hit-stop a livelli, trauma camera shake in tempo reale, squash/stretch, spark & flash
  * - input-systems: codici fisici (event.code), action buffer in game-time, supporto gamepad con deadzone radiale

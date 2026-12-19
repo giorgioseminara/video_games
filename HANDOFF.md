@@ -1,4 +1,4 @@
-# Qulo Fighter '96 — Riepilogo per nuova chat
+# Qulo Fighter — Piazzale Qulo — Riepilogo per nuova chat
 
 ## Obiettivo
 Picchiaduro 2D in HTML5 (Canvas + JS) stile Street Fighter anni '90 con i personaggi della Qulo Cup 2026 (locandina: squadre Fauni Faceti = verdi, Padre Calonno = rossi, ciascuna con 5 giocatori + mascotte).
