@@ -27,10 +27,10 @@ Deve girare nel browser, avere multiplayer online 1v1 e poter essere incorporato
 
 ## Repository e git
 - Cartella locale: `D:\Giorgio\PycharmProjects\video_games`.
-- Repo privato dell'utente: `https://github.com/giorgioseminara/video_games.git` (remote `origin`), branch `main` (vecchio fork `awesome-gamedev-agent-skills` rimosso).
+- Repo dell'utente: `https://github.com/giorgioseminara/video_games.git` (remote `origin`), branch `main` (vecchio fork `awesome-gamedev-agent-skills` rimosso).
 - Commit base: `feat(street_fighter): add Qulo Fighter '96 Piazzale Qulo prototype and gamedev skills (Apache 2.0)`; contiene `qulo-fighter/` e una copia di alcune skill in `skills/`.
 - Clone su un altro PC: `git clone https://github.com/giorgioseminara/video_games.git`.
-- Nota: il repo su GitHub è **privato**; GitHub Pages gratuito richiede un repo pubblico (alternative: Netlify Drop, itch.io).
+- Gioco pubblicato su GitHub Pages: `https://giorgioseminara.github.io/video_games/qulo-fighter/index.html` (si aggiorna a ogni push su `main`). Il widget in `jimdo-widget.html` punta già lì; al 19/12/2026 non risulta ancora incollato nella home di qulocup.jimdofree.com.
 
 ## Stato di verifica (onesto)
 - **Verificato in browser (`http://localhost:8765`, modalità `2P LOCALE`, 1280×720, zero errori in console):**
@@ -41,12 +41,14 @@ Deve girare nel browser, avere multiplayer online 1v1 e poter essere incorporato
   - Pushbox (`minSep = 82`): nessun compenetramento dei volti nel corpo a corpo; hurtbox estesa fino alla cima della testa.
   - HUD e barra utilità: ritratti completi fronte-mento, barre vita non coperte. In partita la barra utilità (MENU/AUDIO/CRT/SHAKE/TOUCH) sta in basso al centro, sempre visibile, su una riga sola e più piccola. Provata una tendina ⚙: scartata dall'utente perché costa un clic in più. Da controllare su telefono con i comandi touch attivi, perché i pulsanti negli angoli in basso potrebbero toccarsi.
   - Note minori osservate: se il K.O. avviene al bordo sinistro, lo scivolamento può spingere parzialmente la testa del K.O. fuori schermo; il sottotitolo del banner vittoria può sovrapporsi al pugno alzato se P1 è al centro.
-- **Non ancora verificato in browser:** partita completa `1P vs CPU`, multiplayer online P2P tra due browser, controlli touch su mobile e audio (in ambiente headless/browser automatizzato).
+- **Online 1v1 verificato** (sito pubblicato e locale, due schede dello stesso browser): creazione stanza, ingresso con link `?room=`, input del guest, partite complete, rivincita dal guest, disconnessione. Corretti: "CAMBIA PERSONAGGI" nascosto in online (sul guest avviava una partita locale a connessione aperta), personaggi dell'host inviati nello snapshot (`rk`), barra opzioni in basso anche sul guest e nascosta in selezione/lobby, nessun avviso di disconnessione a chi esce di sua iniziativa, `?room=` tolto dall'indirizzo.
+- **Limiti noti dell'online:** canale non affidabile (`reliable: false`: eventi e richiesta di rivincita possono perdersi); se la scheda dell'host va in secondo piano la partita si ferma; il guest vede i propri comandi con il ritardo di andata e ritorno, senza interpolazione; un terzo giocatore con lo stesso codice prende il posto del guest.
+- **Non ancora verificato:** online tra due dispositivi su reti diverse, partita completa `1P vs CPU`, touch su telefono, audio.
 
 ## Prossimi passi
 1. Completare il playtest: `1P vs CPU`, online tra due browser, touch su telefono, audio (il `2P LOCALE` è già stato provato).
 2. Rinominare la cartella in `00-qulo-fighter` (`git mv`), aggiornare il link in `jimdo-widget.html`, commit `feat(street_fighter): ...` e push.
-3. Pubblicare il gioco su un hosting statico pubblico (GitHub Pages, Netlify Drop, itch.io) e incollare il widget in Jimdo.
+3. Incollare il widget (`jimdo-widget.html`) in Jimdo e provare l'online tra due dispositivi reali.
 4. Aggiungere gli altri personaggi (8 giocatori + 2 mascotte) con nomi, caratteristiche e mosse speciali: l'utente ha detto di essere pronto a fornire nomi e soprannomi.
 5. Eventuali: schermata di selezione personaggio, più arene, rifinitura audio e animazioni.
 

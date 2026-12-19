@@ -65,6 +65,10 @@
     }
     #shell.in-match #topbar:hover { opacity: 1; }
     #shell.in-match .mini-btn { padding: 2px 6px; font-size: 10px; }
+    /* In selezione personaggi e nella lobby online la barra coprirebbe le schede VS e il pulsante
+       CREA STANZA nelle finestre strette: la nascondo (entrambe hanno già INDIETRO). */
+    #shell:has(#select-overlay:not(.hidden)) #topbar,
+    #shell:has(#lobby-overlay:not(.hidden)) #topbar { display: none; }
     .mini-btn {
       background: rgba(12,11,20,0.78);
       color: #ddd; border: 1px solid rgba(255,255,255,0.28);
@@ -379,6 +383,6 @@
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script src="js/heads.js?v=5"></script>
   <script src="js/arena.js"></script>
-  <script src="js/game.js?v=15"></script>
+  <script src="js/game.js?v=17"></script>
 </body>
 </html>

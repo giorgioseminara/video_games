@@ -2091,8 +2091,14 @@
   }
 
   function closeNet() {
-    if (conn) { try { conn.close(); } catch (_) {} conn = null; }
-    if (peer) { try { peer.destroy(); } catch (_) {} peer = null; }
+    // Chiusura voluta (MENU, nuova stanza...): tolgo prima gli ascoltatori, così l'avviso
+    // "Avversario/Host disconnesso" compare solo quando è l'altro giocatore a uscire.
+    if (conn) { try { conn.removeAllListeners(); conn.close(); } catch (_) {} conn = null; }
+    if (peer) { try { peer.removeAllListeners(); peer.destroy(); } catch (_) {} peer = null; }
+    // Il link d'invito ?room=XXXX non deve far rientrare nella stanza vecchia al prossimo ricaricamento.
+    if (new URLSearchParams(location.search).has('room')) {
+      history.replaceState(null, '', location.pathname);
+    }
   }
 
   function setNetStatus(msg) {
@@ -2166,6 +2172,7 @@
           createFighter(1, 'rosso', STAGE_W / 2 + 190, -1)
         ];
         mode = 'net-guest';
+        document.getElementById('shell').classList.add('in-match'); // barra opzioni in basso come sull'host
       });
       conn.on('data', (msg) => {
         if (msg && msg.t === 'st') applyGuestSnapshot(msg);
@@ -2200,6 +2207,7 @@
       bt: bannerText,
       bs: bannerSub,
       cx: Math.round(cameraX),
+      rk: fighters.map(f => f.rosterKey), // personaggi scelti dall'host: il guest li allinea
       f: fighters.map(f => ({
         x: Math.round(f.x), y: Math.round(f.y), fc: f.facing,
         hp: Math.round(f.hp), thp: Math.round(f.trailHp), mt: Math.round(f.meter),
@@ -2213,6 +2221,7 @@
   }
 
   function applyGuestSnapshot(s) {
+    if (mode !== 'net-guest') return; // stato dell'host valido solo durante la partita online
     roundTimer = s.rt;
     const prevPhase = roundPhase;
     roundPhase = s.rp;
@@ -2222,6 +2231,10 @@
     cameraX = s.cx;
 
     s.f.forEach((d, idx) => {
+      const rk = s.rk && s.rk[idx];
+      if (rk && ROSTER[rk] && (!fighters[idx] || fighters[idx].rosterKey !== rk)) {
+        fighters[idx] = createFighter(idx, rk, d.x, d.fc);
+      }
       const f = fighters[idx];
       f.x = d.x; f.y = d.y; f.facing = d.fc;
       f.hp = d.hp; f.trailHp = d.thp; f.meter = d.mt;
@@ -2247,6 +2260,10 @@
     document.getElementById('end-title').textContent = w.cfg.name + ' VINCE!';
     document.getElementById('end-score').textContent =
       fighters[0].cfg.name + ' ' + fighters[0].rounds + ' — ' + fighters[1].rounds + ' ' + fighters[1].cfg.name;
+    // In online i personaggi sono quelli dell'host (inviati nello snapshot): niente selezione a fine match
+    // (sul guest avvierebbe una partita locale mentre la connessione è ancora aperta).
+    const isNet = mode === 'net-host' || mode === 'net-guest';
+    document.getElementById('btn-end-select').style.display = isNet ? 'none' : '';
     document.getElementById('end-overlay').classList.remove('hidden');
   }
 
