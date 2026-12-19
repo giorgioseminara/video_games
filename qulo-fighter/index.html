@@ -88,6 +88,8 @@
       padding: 16px; text-align: center;
     }
     .overlay.hidden { display: none; }
+    /* Anche i blocchi interni alla lobby (scelta / attesa) usano .hidden */
+    #lobby-choice.hidden, #lobby-waiting.hidden { display: none; }
 
     .logo-sub {
       font-family: system-ui, sans-serif; font-size: clamp(10px, 1.4vw, 13px);
@@ -383,6 +385,7 @@
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script src="js/heads.js?v=6"></script>
   <script src="js/arena.js"></script>
-  <script src="js/game.js?v=18"></script>
+  <script src="js/net-config.js?v=1"></script>
+  <script src="js/game.js?v=19"></script>
 </body>
 </html>

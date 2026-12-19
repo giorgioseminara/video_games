@@ -2137,31 +2137,65 @@
     document.getElementById('room-code-display').textContent = code;
     setNetStatus('Creazione stanza in corso...');
 
-    peer = new Peer('qulocup-' + code);
+    peer = new Peer('qulocup-' + code, peerOptions());
     peer.on('open', () => {
       setNetStatus('Stanza pronta! In attesa dello sfidante...');
     });
     peer.on('connection', (c) => {
+      // Stanza già occupata: un terzo giocatore non prende il posto dello sfidante.
+      if (conn && conn.open) { try { c.close(); } catch (_) {} return; }
       conn = c;
-      conn.on('open', () => {
+      let opened = false;
+      c.on('open', () => {
+        opened = true;
         setNetStatus('Sfidante connesso! Avvio match...');
         document.getElementById('lobby-overlay').classList.add('hidden');
         document.getElementById('end-overlay').classList.add('hidden');
         resetMatch('net-host');
       });
-      conn.on('data', (msg) => {
+      c.on('data', (msg) => {
         if (msg && msg.t === 'in') remoteGuestMask = msg.m | 0;
         else if (msg && msg.t === 'rematch' && roundPhase === 'over') {
           document.getElementById('end-overlay').classList.add('hidden');
           resetMatch('net-host');
         }
       });
-      conn.on('close', () => {
+      c.on('close', () => {
+        if (!opened) {
+          // Tentativo fallito (reti incompatibili): la stanza resta aperta per un nuovo tentativo.
+          if (conn === c) conn = null;
+          setNetStatus('Lo sfidante non è riuscito a collegarsi (reti diverse?). Stanza ancora aperta.');
+          return;
+        }
         alert('Avversario disconnesso.');
         backToMenu();
       });
     });
-    peer.on('error', (err) => setNetStatus('Errore connessione: ' + err.type));
+    peer.on('error', (err) => setNetStatus(netErrorText(err)));
+  }
+
+  // Server ICE: STUN per le connessioni dirette + eventuale TURN da js/net-config.js
+  // (necessario quando i due giocatori sono su reti che non si vedono, es. 4G e Wi-Fi).
+  function peerOptions() {
+    const ice = (window.QF && Array.isArray(QF.ICE_SERVERS) && QF.ICE_SERVERS.length)
+      ? QF.ICE_SERVERS
+      : [{ urls: 'stun:stun.l.google.com:19302' }];
+    return { config: { iceServers: ice } };
+  }
+
+  function hasTurn() {
+    return !!(window.QF && Array.isArray(QF.ICE_SERVERS) &&
+      QF.ICE_SERVERS.some(s => [].concat(s.urls).some(u => /^turns?:/.test(u))));
+  }
+
+  function netErrorText(err) {
+    const t = err && err.type;
+    if (t === 'peer-unavailable') return 'Stanza non trovata: controlla il codice e che l\'host sia ancora in attesa.';
+    if (t === 'unavailable-id') return 'Codice stanza già in uso: premi di nuovo CREA STANZA.';
+    if (t === 'network' || t === 'server-error' || t === 'socket-error' || t === 'socket-closed')
+      return 'Server di collegamento non raggiungibile: controlla la connessione Internet.';
+    if (t === 'browser-incompatible') return 'Questo browser non supporta il gioco online.';
+    return 'Errore di connessione (' + (t || 'sconosciuto') + ').';
   }
 
   function joinRoom(rawCode) {
@@ -2172,11 +2206,25 @@
       return;
     }
     closeNet();
-    setNetStatus('Connessione alla stanza ' + code + '...');
-    peer = new Peer();
+    setNetStatus('Collegamento al server...');
+    peer = new Peer(peerOptions());
+    const myPeer = peer;
+    // Senza timeout, se le due reti non si vedono il guest resterebbe bloccato per sempre.
+    const failTimer = setTimeout(() => {
+      if (peer !== myPeer || (conn && conn.open)) return;
+      closeNet();
+      setNetStatus(hasTurn()
+        ? 'Impossibile collegarsi alla stanza ' + code + ': riprova, o prova da un\'altra rete.'
+        : 'Impossibile collegarsi alla stanza ' + code + ': le due reti non si vedono direttamente ' +
+          '(es. 4G e Wi-Fi). Provate sulla stessa rete Wi-Fi.');
+    }, 15000);
     peer.on('open', () => {
+      setNetStatus('Cerco la stanza ' + code + '...');
       conn = peer.connect('qulocup-' + code, { reliable: false });
+      let opened = false;
       conn.on('open', () => {
+        opened = true;
+        clearTimeout(failTimer);
         setNetStatus('Connesso! Inizio partita...');
         document.getElementById('lobby-overlay').classList.add('hidden');
         document.getElementById('end-overlay').classList.add('hidden');
@@ -2191,11 +2239,15 @@
         if (msg && msg.t === 'st') applyGuestSnapshot(msg);
       });
       conn.on('close', () => {
+        if (!opened) return; // tentativo fallito: ci pensa il timeout a spiegarlo
         alert('Host disconnesso.');
         backToMenu();
       });
     });
-    peer.on('error', (err) => setNetStatus('Stanza non trovata o errore: ' + err.type));
+    peer.on('error', (err) => {
+      clearTimeout(failTimer);
+      setNetStatus(netErrorText(err));
+    });
   }
 
   function sendGuestInput() {
