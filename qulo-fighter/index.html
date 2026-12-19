@@ -45,21 +45,33 @@
         to bottom,
         rgba(0,0,0,0) 0px,
         rgba(0,0,0,0) 2px,
-        rgba(0,0,0,0.18) 3px,
-        rgba(0,0,0,0.18) 4px
+        rgba(0,0,0,0.10) 3px,
+        rgba(0,0,0,0.10) 4px
       );
     }
-    /* Top utility bar */
+    /* Top utility bar (moves to bottom-center during match so HUD bars are 100% clear) */
     #topbar {
       position: absolute; top: 6px; right: 8px; z-index: 30;
       display: flex; gap: 6px;
+      transition: opacity 0.15s;
     }
+    /* In partita: barra in basso al centro, sempre a portata di clic, su una sola riga
+       (white-space: nowrap sui pulsanti) così resta bassa e non copre barre vita né lottatori. */
+    #shell.in-match #topbar {
+      top: auto; right: auto;
+      bottom: 4px; left: 50%; transform: translateX(-50%);
+      gap: 4px;
+      opacity: 0.72;
+    }
+    #shell.in-match #topbar:hover { opacity: 1; }
+    #shell.in-match .mini-btn { padding: 2px 6px; font-size: 10px; }
     .mini-btn {
       background: rgba(12,11,20,0.78);
       color: #ddd; border: 1px solid rgba(255,255,255,0.28);
       border-radius: 4px; padding: 3px 8px;
       font-family: system-ui, sans-serif; font-size: 11px; font-weight: 700;
       cursor: pointer; letter-spacing: 0.4px;
+      white-space: nowrap;
     }
     .mini-btn:hover { background: rgba(255,204,0,0.22); border-color: var(--gold); color: #fff; }
     .mini-btn.active { border-color: var(--gold); color: var(--gold); }
@@ -262,8 +274,8 @@
 
   <!-- PeerJS per multiplayer online P2P -->
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-  <script src="js/heads.js"></script>
+  <script src="js/heads.js?v=5"></script>
   <script src="js/arena.js"></script>
-  <script src="js/game.js"></script>
+  <script src="js/game.js?v=12"></script>
 </body>
 </html>

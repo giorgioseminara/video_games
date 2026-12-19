@@ -40,7 +40,17 @@
       specialName: 'ONDA DEL FAUNO',
       projColor: '#4cff7a',
       projCore: '#eaffb0',
-      hasChain: true
+      hasChain: true,
+      headFacing: 1,
+      // Allineamento del viso nel PNG (coordinate dell'immagine originale, non specchiata):
+      // headAxisDeg = inclinazione dell'asse fronte-mento (+ = cima verso destra), misurata su occhi e mento;
+      // chinU/chinV = posizione del mento in frazione di larghezza/altezza dell'immagine.
+      // Viso di 3/4 già quasi verticale nel poster: niente rotazione. L'aggancio orizzontale
+      // non è sul mento (0.56), che in 3/4 sta più avanti: 0.42 porta l'asse collo-cranio
+      // sull'asse del busto (regolato a occhio in gioco; 0.49 lasciava la testa ~3 px indietro).
+      headAxisDeg: 0,
+      chinU: 0.42,
+      chinV: 0.773
     },
     rosso: {
       id: 'rosso',
@@ -54,7 +64,11 @@
       specialName: 'CROCE CALONNO',
       projColor: '#ffbf2e',
       projCore: '#fff7cc',
-      hasChain: false
+      hasChain: false,
+      headFacing: -1,
+      headAxisDeg: -14.5,
+      chinU: 0.53,
+      chinV: 0.779
     }
   };
 
@@ -219,9 +233,9 @@
 
   // --- MOVE DATA (Street Fighter '90s frame timings in seconds) ---
   const MOVES = {
-    punch:    { startup: 0.07, active: 0.08, recovery: 0.14, dmg: 7,  chip: 0, reach: 82,  hitY: -102, kb: 210, stun: 0.22, tier: 'medium', meter: 10 },
-    kick:     { startup: 0.13, active: 0.10, recovery: 0.22, dmg: 12, chip: 1, reach: 104, hitY: -78,  kb: 340, stun: 0.30, tier: 'medium', meter: 15 },
-    uppercut: { startup: 0.08, active: 0.13, recovery: 0.28, dmg: 14, chip: 2, reach: 76,  hitY: -125, kb: 290, launch: -440, stun: 0.38, tier: 'large', meter: 16 },
+    punch:    { startup: 0.07, active: 0.08, recovery: 0.14, dmg: 7,  chip: 0, reach: 86,  hitY: -116, kb: 210, stun: 0.22, tier: 'medium', meter: 10 },
+    kick:     { startup: 0.13, active: 0.10, recovery: 0.22, dmg: 12, chip: 1, reach: 108, hitY: -88,  kb: 340, stun: 0.30, tier: 'medium', meter: 15 },
+    uppercut: { startup: 0.08, active: 0.13, recovery: 0.28, dmg: 14, chip: 2, reach: 82,  hitY: -148, kb: 290, launch: -440, stun: 0.38, tier: 'large', meter: 16 },
     special:  { startup: 0.18, active: 0.06, recovery: 0.26, dmg: 15, chip: 3, cost: 30,   tier: 'large' }
   };
 
@@ -236,15 +250,18 @@
   let bannerSub = '';
   let cameraX = (STAGE_W - W) / 2;
 
-  // Game-feel: trauma shake & hit-stop (real-time decoupled)
+  // Game-feel: trauma shake, hit-stop, K.O. slow-mo & flash (real-time decoupled)
   let hitStopUntil = 0;
   let trauma = 0;
   let shakeClock = 0;
+  let koFlash = 0;
+  let koSlowMo = 0;
   let lastRealMs = performance.now();
 
   let fighters = [];
   let projectiles = [];
   let particles = [];
+  let effects = [];
   let popups = [];
 
   function createFighter(slot, rosterKey, x, facing) {
@@ -277,6 +294,7 @@
 
   function resetMatch(newMode) {
     mode = newMode;
+    document.getElementById('shell').classList.add('in-match');
     roundNum = 1;
     fighters = [
       createFighter(0, 'verde', STAGE_W / 2 - 190, 1),
@@ -291,8 +309,11 @@
     phaseTimer = 1.65;
     projectiles = [];
     particles = [];
+    effects = [];
     popups = [];
     hitStopUntil = 0;
+    koFlash = 0;
+    koSlowMo = 0;
 
     fighters.forEach((f, idx) => {
       f.x = STAGE_W / 2 + (idx === 0 ? -190 : 190);
@@ -343,13 +364,34 @@
       particles.push({
         x: x + (Math.random() - 0.5) * 34,
         y: y - 4,
-        vx: (Math.random() - 0.5) * 90,
-        vy: -20 - Math.random() * 65,
-        life: 0.35, maxLife: 0.35,
-        size: 6 + Math.random() * 6,
-        color: 'rgba(215, 205, 185, 0.72)'
+        vx: (Math.random() - 0.5) * 110,
+        vy: -18 - Math.random() * 55,
+        life: 0.36 + Math.random() * 0.12,
+        maxLife: 0.48,
+        size: 8 + Math.random() * 9,
+        color: 'rgba(225, 215, 195, 0.62)',
+        shape: 'dust'
       });
     }
+  }
+  function spawnHitSpark(x, y, scale, isKo) {
+    effects.push({
+      type: 'hitspark',
+      x, y,
+      scale: scale || 1,
+      isKo: !!isKo,
+      rot: Math.random() * Math.PI * 2,
+      life: isKo ? 0.32 : 0.2,
+      maxLife: isKo ? 0.32 : 0.2
+    });
+  }
+  function spawnBlockShield(x, y) {
+    effects.push({
+      type: 'blockshield',
+      x, y,
+      life: 0.22,
+      maxLife: 0.22
+    });
   }
   function spawnPopup(x, y, text, color) {
     popups.push({ x, y, text, color, life: 0.85, maxLife: 0.85 });
@@ -359,6 +401,9 @@
     if (isKo) {
       addTrauma(0.95);
       triggerHitStop(0.22);
+      koFlash = 0.85;
+      koSlowMo = 0.65;
+      spawnHitSpark(x, y, 1.75, true);
       spawnSparks(x, y, '#ffdd33', 28, 380);
       spawnSparks(x, y, '#ff4422', 16, 260);
       playSfx('ko');
@@ -367,17 +412,20 @@
     if (blocked) {
       addTrauma(0.18);
       triggerHitStop(0.035);
+      spawnBlockShield(x, y);
       spawnSparks(x, y, '#55d8ff', 10, 210);
       playSfx('block');
     } else if (tier === 'large') {
       addTrauma(0.72);
       triggerHitStop(0.105);
+      spawnHitSpark(x, y, 1.35, false);
       spawnSparks(x, y, '#ffe047', 20, 320);
       spawnSparks(x, y, '#ff5924', 10, 220);
       playSfx('kick');
     } else {
       addTrauma(0.36);
       triggerHitStop(0.05);
+      spawnHitSpark(x, y, 0.95, false);
       spawnSparks(x, y, '#ffeb55', 11, 240);
       playSfx('punch');
     }
@@ -522,7 +570,7 @@
         projectiles.push({
           owner: f.slot,
           x: f.x + f.facing * 54,
-          y: f.y - 98,
+          y: f.y - 114,
           vx: f.facing * 590,
           color: f.cfg.projColor,
           core: f.cfg.projCore,
@@ -539,8 +587,9 @@
                f.stateTime >= m.startup && f.stateTime <= m.startup + m.active) {
         const hitX = f.x + f.facing * (m.reach * 0.65);
         const hitY = f.y + m.hitY;
-        const foeCenterY = foe.y - (foe.state === 'crouch' ? 58 : 88);
-        if (Math.abs(hitX - foe.x) < m.reach * 0.55 + 26 && Math.abs(hitY - foeCenterY) < 62) {
+        const foeCenterY = foe.y - (foe.state === 'crouch' ? 76 : 92);
+        const foeHalfH = foe.state === 'crouch' ? 74 : 92;
+        if (Math.abs(hitX - foe.x) < m.reach * 0.55 + 30 && Math.abs(hitY - foeCenterY) < foeHalfH) {
           f.moveHitDone = true;
           resolveHit(f, foe, m, (hitX + foe.x) / 2, hitY);
         }
@@ -636,6 +685,9 @@
 
     const pushDir = defender.x >= attacker.x ? 1 : -1;
     defender.vx = pushDir * (blocked ? (move.kb || 200) * 0.55 : (move.kb || 240));
+    if (defender.y >= GROUND_Y - 2) {
+      spawnDust(defender.x, GROUND_Y, blocked ? 4 : 6);
+    }
 
     if (defender.hp <= 0) {
       defender.state = 'ko';
@@ -702,8 +754,9 @@
 
       // Hit opponent
       const foe = fighters[1 - p.owner];
-      const foeCenterY = foe.y - (foe.state === 'crouch' ? 56 : 88);
-      if (roundPhase === 'fight' && Math.abs(p.x - foe.x) < 38 && Math.abs(p.y - foeCenterY) < 58) {
+      const foeCenterY = foe.y - (foe.state === 'crouch' ? 76 : 92);
+      const foeHalfH = foe.state === 'crouch' ? 72 : 90;
+      if (roundPhase === 'fight' && Math.abs(p.x - foe.x) < 40 && Math.abs(p.y - foeCenterY) < foeHalfH) {
         resolveHit(fighters[p.owner], foe, { dmg: p.dmg, chip: p.chip, kb: 320, stun: 0.3, tier: 'large', meter: 6 }, p.x, p.y);
         projectiles.splice(i, 1);
         continue;
@@ -736,7 +789,9 @@
     // Update particles & popups
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i];
-      p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 420 * dt;
+      p.x += p.vx * dt; p.y += p.vy * dt;
+      if (p.shape !== 'dust') p.vy += 420 * dt;
+      else p.vx *= 0.94;
       p.life -= dt;
       if (p.life <= 0) particles.splice(i, 1);
     }
@@ -796,10 +851,10 @@
     updateFighter(fighters[1], fighters[0], in1, dt);
     updateProjectiles(dt);
 
-    // Pushbox separation (no overlapping fighters)
+    // Pushbox separation (no overlapping fighters or heads in melee)
     const dx = fighters[1].x - fighters[0].x;
-    const minSep = 62;
-    if (Math.abs(dx) < minSep && Math.abs(fighters[1].y - fighters[0].y) < 90) {
+    const minSep = 82;
+    if (Math.abs(dx) < minSep && Math.abs(fighters[1].y - fighters[0].y) < 130) {
       const push = (minSep - Math.abs(dx)) * 0.5;
       const sign = dx >= 0 ? 1 : -1;
       fighters[0].x = Math.max(70, Math.min(STAGE_W - 70, fighters[0].x - sign * push));
@@ -843,13 +898,18 @@
     const c = f.cfg;
     const dir = f.facing;
     const t = f.stateTime;
+    const inAir = f.y < GROUND_Y - 4;
 
-    // Ground shadow
+    // Ground shadow (soft double-layer oval for grounded feel)
     const airRatio = Math.max(0.35, 1 - (GROUND_Y - f.y) / 260);
     ctx.save();
-    ctx.fillStyle = 'rgba(0,0,0,0.42)';
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
     ctx.beginPath();
-    ctx.ellipse(sx, GROUND_Y + 6, 38 * airRatio, 10 * airRatio, 0, 0, Math.PI * 2);
+    ctx.ellipse(sx, GROUND_Y + 7, 48 * airRatio, 12 * airRatio, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(0,0,0,0.44)';
+    ctx.beginPath();
+    ctx.ellipse(sx, GROUND_Y + 6, 34 * airRatio, 8 * airRatio, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
@@ -857,37 +917,47 @@
     ctx.translate(sx, sy);
     ctx.scale(dir * f.squashX, f.squashY);
 
-    // Pose parameters
-    let crouchOff = f.state === 'crouch' ? 32 : 0;
+    // Pose & animation parameters
+    const isCrouch = f.state === 'crouch';
+    let crouchOff = isCrouch ? 30 : 0;
     let bodyLean = 0;
-    let bob = f.state === 'idle' ? Math.sin(gameTime * 7 + f.slot) * 3.5 :
-              f.state === 'walk' ? Math.abs(Math.sin(gameTime * 14)) * -6 : 0;
-    let stride = f.state === 'walk' ? Math.sin(gameTime * 14) * 18 : 0;
-    let punchExt = 0, kickExt = 0, upperExt = 0, blockPose = f.state === 'block';
+    let headTilt = 0;
+    let bob = f.state === 'idle' && !inAir ? Math.sin(gameTime * 7.5 + f.slot * 1.4) * 3.5 :
+              f.state === 'walk' && !inAir ? Math.abs(Math.sin(gameTime * 14)) * -6 : 0;
+    let walkCycle = f.state === 'walk' && !inAir ? Math.sin(gameTime * 14) : 0;
+    let guardBob = Math.sin(gameTime * 7.5 + f.slot * 1.4) * 2.5;
+    let punchExt = 0, kickExt = 0, upperExt = 0, specExt = 0;
+    let inActive = false;
+    const blockPose = f.state === 'block';
 
-    if (f.state === 'attack') {
+    if (f.state === 'attack' && f.moveName && MOVES[f.moveName]) {
       const m = MOVES[f.moveName];
-      const inActive = t >= m.startup && t <= m.startup + m.active;
-      const p = inActive ? 1 : t < m.startup ? t / m.startup * 0.4 : Math.max(0, 1 - (t - m.startup - m.active) / m.recovery);
-      if (f.moveName === 'punch') { punchExt = p * 46; bodyLean = p * 0.16; }
-      else if (f.moveName === 'kick') { kickExt = p * 60; bodyLean = -p * 0.18; }
-      else if (f.moveName === 'uppercut') { upperExt = p * 48; bodyLean = -p * 0.12; }
-      else if (f.moveName === 'special') { punchExt = p * 38; bodyLean = p * 0.22; }
+      inActive = t >= m.startup && t <= m.startup + m.active;
+      const p = inActive ? 1 : t < m.startup ? (t / m.startup) * 0.35 : Math.max(0, 1 - (t - m.startup - m.active) / m.recovery);
+      if (f.moveName === 'punch') { punchExt = p; bodyLean = p * 0.16; headTilt = p * 0.10; }
+      else if (f.moveName === 'kick') { kickExt = p; bodyLean = -p * 0.20; headTilt = -p * 0.08; }
+      else if (f.moveName === 'uppercut') { upperExt = p; bodyLean = -p * 0.12; headTilt = -p * 0.14; }
+      else if (f.moveName === 'special') { specExt = p; bodyLean = p * 0.22; headTilt = p * 0.12; }
     } else if (f.state === 'hitstun') {
-      bodyLean = -0.28;
+      bodyLean = -0.26;
+      headTilt = -0.24;
     } else if (f.state === 'ko') {
       ctx.translate(0, -18);
       ctx.rotate(-Math.PI / 2 * Math.min(1, t * 3.5));
       ctx.translate(0, 18);
     } else if (f.state === 'victory') {
       bob = Math.abs(Math.sin(gameTime * 9)) * -12;
-      upperExt = 28;
+      upperExt = 0.72;
+      headTilt = -0.08;
+    } else if (blockPose) {
+      bodyLean = -0.10;
+      headTilt = 0.12;
     }
 
     ctx.rotate(bodyLean);
 
-    // Outline helper (90s Street Fighter comic look)
-    const drawLimb = (x1, y1, x2, y2, w, color) => {
+    // --- 2-SEGMENT ARTICULATED LIMB & GEAR HELPERS ---
+    const drawSeg = (x1, y1, x2, y2, w, color) => {
       ctx.lineCap = 'round';
       ctx.strokeStyle = '#111';
       ctx.lineWidth = w + 5;
@@ -897,107 +967,289 @@
       ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
     };
 
-    const hipY = -54 + crouchOff + bob;
-    const shY = -108 + crouchOff + bob;
+    const drawLeg = (hx, hy, kx, ky, fx, fy, shoeAngle) => {
+      // Lower leg (skin + white sock near ankle)
+      drawSeg(kx, ky, fx, fy, 11, c.skin);
+      const sockX = kx + (fx - kx) * 0.52;
+      const sockY = ky + (fy - ky) * 0.52;
+      drawSeg(sockX, sockY, fx, fy, 11, '#f0f0f5');
+      // Shorts thigh over knee
+      drawSeg(hx, hy, kx, ky, 15, c.shorts);
+      // 90s Sneaker
+      ctx.save();
+      ctx.translate(fx, fy);
+      ctx.rotate(shoeAngle || 0);
+      ctx.fillStyle = '#f4f4f8';
+      ctx.strokeStyle = '#111';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.roundRect(-8, -6, 24, 11, [4, 7, 3, 3]);
+      ctx.fill();
+      ctx.stroke();
+      // Team stripe on sneaker
+      ctx.fillStyle = c.jersey;
+      ctx.fillRect(-3, -3, 12, 4);
+      // Rubber sole
+      ctx.fillStyle = '#222';
+      ctx.fillRect(-7, 3, 22, 3);
+      ctx.restore();
+    };
 
-    // Back leg
-    drawLimb(-10, hipY, -16 - stride, -6, 15, c.shorts);
-    drawLimb(-16 - stride, -12, -20 - stride, -4, 14, '#eee'); // sneaker
+    const drawArm = (sx0, sy0, ex, ey, hx, hy, fistSize, highlight) => {
+      // Upper arm (jersey sleeve)
+      drawSeg(sx0, sy0, ex, ey, 12, c.jersey);
+      // Forearm (skin)
+      drawSeg(ex, ey, hx, hy, 10.5, c.skin);
+      // Wrist tape
+      const wx = ex + (hx - ex) * 0.72;
+      const wy = ey + (hy - ey) * 0.72;
+      drawSeg(wx, wy, hx, hy, 11, c.accent);
+      // Fist / fighting glove
+      const r = fistSize || 8.5;
+      ctx.fillStyle = highlight ? c.accent : c.skin;
+      ctx.strokeStyle = '#111';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(hx, hy, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Knuckle highlight
+      ctx.fillStyle = 'rgba(255,255,255,0.38)';
+      ctx.beginPath();
+      ctx.arc(hx + r * 0.25, hy - r * 0.25, r * 0.34, 0, Math.PI * 2);
+      ctx.fill();
+    };
 
-    // Front leg (kicks!)
-    if (kickExt > 5) {
-      drawLimb(10, hipY, 26 + kickExt, hipY - 18, 16, c.shorts);
-      drawLimb(24 + kickExt, hipY - 18, 34 + kickExt, hipY - 22, 15, '#fff');
+    const hipY = -64 + crouchOff + bob;
+    const shY = -126 + crouchOff + bob;
+
+    // --- LEGS (2-segment knees + sneakers, aligned to wider hips) ---
+    if (inAir && kickExt < 0.2) {
+      // Mid-air tucked fighting pose
+      drawLeg(-12, hipY, -26, hipY + 20, -18, hipY + 42, 0.35);
+      drawLeg(12, hipY, 26, hipY + 16, 16, hipY + 38, 0.25);
     } else {
-      drawLimb(10, hipY, 16 + stride, -6, 15, c.shorts);
-      drawLimb(16 + stride, -12, 22 + stride, -4, 14, '#eee');
+      // Back leg
+      const bKneeX = -17 - walkCycle * 10;
+      const bKneeY = isCrouch ? -20 : -32 + bob * 0.3;
+      const bFootX = -22 - walkCycle * 18;
+      const bFootY = -5;
+      drawLeg(-12, hipY, bKneeX, bKneeY, bFootX, bFootY, 0);
+
+      // Front leg (or high side-kick!)
+      if (kickExt > 0.15) {
+        const kReach = 24 + kickExt * 58;
+        const kLift = kickExt * 26;
+        const fkX = 18 + kReach * 0.48;
+        const fkY = hipY - kLift * 0.55;
+        const ffX = 18 + kReach;
+        const ffY = hipY - kLift;
+        // Kick motion arc during active frames
+        if (inActive) {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(255, 245, 160, 0.72)';
+          ctx.lineWidth = 10;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.arc(12, hipY + 8, kReach, -0.55, 0.35);
+          ctx.stroke();
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.arc(12, hipY + 8, kReach + 4, -0.45, 0.22);
+          ctx.stroke();
+          ctx.restore();
+        }
+        drawLeg(12, hipY, fkX, fkY, ffX, ffY, -0.35);
+      } else {
+        const fKneeX = 20 + walkCycle * 12;
+        const fKneeY = isCrouch ? -22 : -32 + bob * 0.3;
+        const fFootX = 22 + walkCycle * 18;
+        const fFootY = -5;
+        drawLeg(12, hipY, fKneeX, fKneeY, fFootX, fFootY, 0);
+      }
     }
 
-    // Back arm
+    // --- BACK ARM (2-segment, anchored to wider shoulder x=-19) ---
     if (blockPose) {
-      drawLimb(-8, shY + 6, 22, shY - 6, 13, c.skin);
+      drawArm(-16, shY + 9, 8, shY + 20, 26, shY - 8, 9, true);
+    } else if (specExt > 0.15) {
+      drawArm(-15, shY + 9, 12 + specExt * 16, shY + 16, 28 + specExt * 30, shY + 5, 9.5, true);
+    } else if (punchExt > 0.15) {
+      // Chambered back hand at hip during punch
+      drawArm(-19, shY + 9, -31, shY + 30, -15, hipY - 4, 8.5, false);
     } else {
-      drawLimb(-12, shY + 6, -22, shY + 34, 13, c.skin);
+      // Fighting stance rear guard
+      drawArm(-19, shY + 9, -27 - walkCycle * 5, shY + 32, -5 + walkCycle * 6, shY + 16 + guardBob, 8.5, false);
     }
 
-    // Torso (Team Jersey)
-    ctx.fillStyle = c.jersey;
+    // --- SHORTS WAISTBAND ---
+    ctx.fillStyle = c.shorts;
     ctx.strokeStyle = '#111';
-    ctx.lineWidth = 3.5;
+    ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.roundRect(-24, shY - 4, 48, hipY - shY + 12, 10);
+    ctx.roundRect(-23, hipY - 8, 46, 18, 6);
     ctx.fill();
     ctx.stroke();
 
-    // Jersey stripe / detail
-    ctx.fillStyle = c.jerseyDark;
-    ctx.fillRect(-22, shY + 12, 44, 10);
-    ctx.fillStyle = c.accent;
-    ctx.fillRect(-10, shY + 26, 20, 5);
+    // --- CAPTAIN HEAD (full uncut transparent cutout + real neck, pivoted at collar & squash-compensated) ---
+    const headImg = imgHeads[f.rosterKey];
+    const neckPivotX = 0;
+    const neckPivotY = shY + 2;
+    const headW = 44;
+    const headH = (headImg && headImg.complete && headImg.naturalWidth > 0)
+      ? headW * (headImg.naturalHeight / headImg.naturalWidth)
+      : 62;
 
-    // Gold chain for Capitano Fauni
+    ctx.save();
+    ctx.translate(neckPivotX, neckPivotY);
+    ctx.scale(1 / f.squashX, 1 / f.squashY);
+    ctx.rotate(headTilt);
+
+    if (headImg && headImg.complete && headImg.naturalWidth > 0) {
+      ctx.save();
+      if ((c.headFacing || 1) < 0) ctx.scale(-1, 1);
+      if (f.flashTimer > 0) ctx.filter = 'brightness(2.1)';
+      // Raddrizza il viso del poster: l'asse fronte-mento diventa parallelo all'asse del busto.
+      // La rotazione avviene in coordinate dell'immagine (dopo l'eventuale specchiatura) attorno al mento,
+      // che resta appoggiato allo scollo (CHIN_Y sopra il pivot); il collo sotto finisce dentro la maglia.
+      const CHIN_Y = -4.5;
+      ctx.translate(0, CHIN_Y);
+      ctx.rotate(-(c.headAxisDeg || 0) * Math.PI / 180);
+      ctx.drawImage(headImg, -(c.chinU ?? 0.5) * headW, -(c.chinV ?? 0.77) * headH, headW, headH);
+      ctx.filter = 'none';
+      ctx.restore();
+    } else {
+      ctx.fillStyle = c.skin;
+      ctx.strokeStyle = '#111';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.ellipse(0, -28, 20, 25, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // --- ATHLETIC TAPERED TORSO (~58px shoulders, U-neck scoop over real neck, crisp comic outline) ---
+    const traceTorso = () => {
+      ctx.beginPath();
+      ctx.moveTo(-29, shY - 2);
+      ctx.lineTo(-12, shY - 3);
+      ctx.bezierCurveTo(-6, shY + 9, 6, shY + 9, 12, shY - 3);
+      ctx.lineTo(29, shY - 2);
+      ctx.lineTo(22, hipY + 2);
+      ctx.quadraticCurveTo(0, hipY + 7, -22, hipY + 2);
+      ctx.closePath();
+    };
+
+    ctx.save();
+    traceTorso();
+    ctx.fillStyle = c.jersey;
+    ctx.fill();
+
+    // Clip jersey details & cel-shading inside torso
+    ctx.save();
+    ctx.clip();
+    // Cel-shaded back shadow band
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
+    ctx.fillRect(-31, shY - 10, 20, hipY - shY + 24);
+    // Horizontal chest stripe
+    ctx.fillStyle = c.jerseyDark;
+    ctx.fillRect(-31, shY + 15, 62, 12);
+    // Accent bar / captain detail
+    ctx.fillStyle = c.accent;
+    ctx.fillRect(-12, shY + 32, 24, 5);
+    // Hit flash on torso
+    if (f.flashTimer > 0) {
+      ctx.fillStyle = 'rgba(255,255,255,0.52)';
+      ctx.fillRect(-32, shY - 10, 64, hipY - shY + 24);
+    }
+    ctx.restore();
+
+    // Crisp comic outline around torso (re-traced so it never gets overwritten)
+    traceTorso();
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 3.5;
+    ctx.stroke();
+    ctx.restore();
+
+    // Gold chain for Capitano Fauni (cleanly below U-neck scoop)
     if (c.hasChain) {
       ctx.strokeStyle = '#ffd43b';
       ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.arc(0, shY + 2, 11, 0.15, Math.PI - 0.15);
+      ctx.arc(0, shY + 5, 11, 0.15, Math.PI - 0.15);
       ctx.stroke();
     }
 
-    // Front arm (punch / uppercut / special / block)
+    // --- FRONT ARM (2-segment, anchored to wider shoulder x=+19 + Motion Arcs) ---
     if (blockPose) {
-      drawLimb(10, shY + 8, 28, shY - 12, 14, c.skin);
-      ctx.fillStyle = c.accent;
-      ctx.beginPath(); ctx.arc(28, shY - 14, 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    } else if (upperExt > 4) {
-      drawLimb(12, shY + 6, 24, shY - 14 - upperExt, 14, c.skin);
-      ctx.fillStyle = c.accent;
-      ctx.beginPath(); ctx.arc(24, shY - 16 - upperExt, 10, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    } else if (punchExt > 4) {
-      drawLimb(12, shY + 8, 28 + punchExt, shY + 6, 14, c.skin);
-      ctx.fillStyle = c.accent;
-      ctx.beginPath(); ctx.arc(32 + punchExt, shY + 6, 10, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    } else {
-      drawLimb(12, shY + 8, 28, shY + 22, 13, c.skin);
-      ctx.fillStyle = c.skin;
-      ctx.beginPath(); ctx.arc(30, shY + 20, 8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    }
-
-    // --- CAPTAIN HEAD (cropped from Qulo Cup poster, clipped cleanly into oval + comic outline) ---
-    const headImg = imgHeads[f.rosterKey];
-    const headY = shY - 34;
-    const rx = 25, ry = 31;
-
-    ctx.save();
-    ctx.beginPath();
-    ctx.ellipse(2, headY, rx, ry, 0, 0, Math.PI * 2);
-    ctx.clip();
-    if (headImg && headImg.complete && headImg.naturalWidth > 0) {
-      // Draw head centered inside oval; flip slightly if needed so head faces opponent naturally
-      ctx.drawImage(headImg, 2 - rx * 1.15, headY - ry * 1.12, rx * 2.3, ry * 2.28);
-    } else {
-      ctx.fillStyle = c.skin;
-      ctx.fillRect(-rx, headY - ry, rx * 2, ry * 2);
-    }
-    if (f.flashTimer > 0) {
-      ctx.fillStyle = 'rgba(255,255,255,0.68)';
-      ctx.fillRect(-rx - 5, headY - ry - 5, rx * 2 + 10, ry * 2 + 10);
-    }
-    ctx.restore();
-
-    // Thick comic outline around head
-    ctx.strokeStyle = '#111';
-    ctx.lineWidth = 3.5;
-    ctx.beginPath();
-    ctx.ellipse(2, headY, rx, ry, 0, 0, Math.PI * 2);
-    ctx.stroke();
-
-    // Hit flash tint on body
-    if (f.flashTimer > 0) {
-      ctx.fillStyle = 'rgba(255,255,255,0.45)';
+      drawArm(19, shY + 9, 27, shY + 18, 30, shY - 10, 9.5, true);
+    } else if (upperExt > 0.15) {
+      const uReach = upperExt * 56;
+      if (inActive) {
+        ctx.save();
+        ctx.strokeStyle = c.projColor;
+        ctx.globalAlpha = 0.72;
+        ctx.lineWidth = 11;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(14, shY + 6, 38 + uReach * 0.55, -1.65, -0.35);
+        ctx.stroke();
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(14, shY + 6, 42 + uReach * 0.55, -1.55, -0.45);
+        ctx.stroke();
+        ctx.restore();
+      }
+      drawArm(19, shY + 9, 29, shY - 4 - uReach * 0.45, 26, shY - 18 - uReach, 10.5, true);
+    } else if (specExt > 0.15) {
+      const sReach = specExt * 38;
+      drawArm(19, shY + 9, 27 + sReach * 0.45, shY + 18, 33 + sReach, shY + 9, 10, true);
+      // Energy charge glow between palms
+      ctx.save();
+      const eg = ctx.createRadialGradient(39 + sReach, shY + 7, 2, 39 + sReach, shY + 7, 22 * specExt);
+      eg.addColorStop(0, '#fff');
+      eg.addColorStop(0.5, c.projColor);
+      eg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = eg;
       ctx.beginPath();
-      ctx.roundRect(-24, shY - 4, 48, hipY - shY + 12, 10);
+      ctx.arc(39 + sReach, shY + 7, 22 * specExt, 0, Math.PI * 2);
       ctx.fill();
+      ctx.restore();
+    } else if (punchExt > 0.15) {
+      const pReach = punchExt * 50;
+      if (inActive) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(255, 245, 160, 0.55)';
+        ctx.beginPath();
+        ctx.moveTo(27, shY - 4);
+        ctx.lineTo(41 + pReach, shY + 7);
+        ctx.lineTo(27, shY + 18);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+      drawArm(19, shY + 9, 27 + pReach * 0.45, shY + 11, 35 + pReach, shY + 7, 10.5, true);
+    } else {
+      // Fighting stance front guard
+      drawArm(19, shY + 9, 25 + walkCycle * 5, shY + 30, 34 - walkCycle * 4, shY + 12 + guardBob, 9, false);
+    }
+
+    // Orbiting K.O. stars above head (same neck pivot + squash compensation!)
+    if (f.state === 'ko') {
+      ctx.save();
+      ctx.translate(neckPivotX, neckPivotY);
+      ctx.scale(1 / f.squashX, 1 / f.squashY);
+      ctx.rotate(headTilt);
+      for (let i = 0; i < 3; i++) {
+        const a = gameTime * 6 + (i * Math.PI * 2) / 3;
+        const stX = Math.cos(a) * 24;
+        const stY = -headH + 6 + Math.sin(a) * 6;
+        drawRoundStar(stX, stY, true);
+      }
+      ctx.restore();
     }
 
     ctx.restore();
@@ -1036,115 +1288,503 @@
   function drawHUD() {
     if (fighters.length < 2) return;
     const f0 = fighters[0], f1 = fighters[1];
-    const barW = 365, barH = 24, topY = 22;
+    const topY = 20;
+    const barH = 24;
+    const koW = 64;
+    const portSize = 54;
+    const portY = 14;
+    const barStartL = 18 + portSize + 6; // 78
+    const barEndL = W / 2 - koW / 2 - 4; // 444
+    const barW = barEndL - barStartL;    // 366
+    const barStartR = W / 2 + koW / 2 + 4; // 516
 
-    // P1 Health bar (fills from center outwards like SF2)
-    drawBar(48, topY, barW, barH, f0.hp, f0.trailHp, true, f0.cfg);
-    // P2 Health bar
-    drawBar(W - 48 - barW, topY, barW, barH, f1.hp, f1.trailHp, false, f1.cfg);
+    // Portraits
+    drawPortrait(18, portY, portSize, f0, true);
+    drawPortrait(W - 18 - portSize, portY, portSize, f1, false);
 
-    // Timer box
-    ctx.fillStyle = '#12101e';
+    // Slanted SF2-style Health Bars
+    drawBar(barStartL, topY, barW, barH, f0.hp, f0.trailHp, true, f0.cfg);
+    drawBar(barStartR, topY, barW, barH, f1.hp, f1.trailHp, false, f1.cfg);
+
+    // Center K.O. Badge
+    const koX = W / 2 - koW / 2;
+    const koY = topY - 4;
+    ctx.save();
+    const koGrad = ctx.createLinearGradient(0, koY, 0, koY + 32);
+    koGrad.addColorStop(0, '#441118');
+    koGrad.addColorStop(0.5, '#1d0b14');
+    koGrad.addColorStop(1, '#3b0e14');
+    ctx.fillStyle = koGrad;
     ctx.strokeStyle = '#ffcc00';
     ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.roundRect(W / 2 - 34, topY - 6, 68, 42, 6); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = roundTimer <= 15 ? '#ff4444' : '#ffcc00';
-    ctx.font = '900 28px Impact, Arial Black, sans-serif';
+    ctx.beginPath();
+    ctx.roundRect(koX, koY, koW, 32, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.font = '900 22px Impact, Arial Black, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(String(Math.ceil(roundTimer)).padStart(2, '0'), W / 2, topY + 26);
+    ctx.strokeStyle = '#000';
+    ctx.lineWidth = 4;
+    ctx.strokeText('K.O', W / 2, koY + 24);
+    const koTxtGrad = ctx.createLinearGradient(0, koY + 4, 0, koY + 26);
+    koTxtGrad.addColorStop(0, '#fff7a8');
+    koTxtGrad.addColorStop(0.55, '#ffcc00');
+    koTxtGrad.addColorStop(1, '#ff5500');
+    ctx.fillStyle = koTxtGrad;
+    ctx.fillText('K.O', W / 2, koY + 24);
+    ctx.restore();
 
-    // Special meters
-    drawMeter(48, topY + 30, 200, 9, f0.meter, true, f0.cfg.projColor);
-    drawMeter(W - 48 - 200, topY + 30, 200, 9, f1.meter, false, f1.cfg.projColor);
+    // Arcade Timer directly below K.O.
+    const timerVal = Math.ceil(roundTimer);
+    const lowTime = timerVal <= 15;
+    ctx.save();
+    ctx.fillStyle = 'rgba(10, 9, 18, 0.82)';
+    ctx.strokeStyle = lowTime ? '#ff4444' : 'rgba(255, 204, 0, 0.75)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(W / 2 - 26, koY + 35, 52, 30, 5);
+    ctx.fill();
+    ctx.stroke();
 
-    // Round win dots
-    for (let r = 0; r < 2; r++) {
-      ctx.fillStyle = r < f0.rounds ? '#ffcc00' : 'rgba(255,255,255,0.2)';
-      ctx.strokeStyle = '#111'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(48 + barW - 14 - r * 20, topY + 35, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-
-      ctx.fillStyle = r < f1.rounds ? '#ffcc00' : 'rgba(255,255,255,0.2)';
-      ctx.beginPath(); ctx.arc(W - 48 - barW + 14 + r * 20, topY + 35, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    }
+    const timerPulse = lowTime ? 1 + Math.sin(gameTime * 16) * 0.08 : 1;
+    ctx.translate(W / 2, koY + 59);
+    ctx.scale(timerPulse, timerPulse);
+    ctx.font = '900 24px Impact, Arial Black, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.strokeStyle = '#000';
+    ctx.lineWidth = 4;
+    const tStr = String(timerVal).padStart(2, '0');
+    ctx.strokeText(tStr, 0, 0);
+    ctx.fillStyle = lowTime ? '#ff4d4d' : '#ffe659';
+    ctx.fillText(tStr, 0, 0);
+    ctx.restore();
 
     // Names
-    ctx.font = '900 16px Impact, Arial Black, sans-serif';
-    ctx.strokeStyle = '#000'; ctx.lineWidth = 4;
+    ctx.save();
+    ctx.font = '900 15px Impact, Arial Black, sans-serif';
+    ctx.strokeStyle = '#000';
+    ctx.lineWidth = 4;
     ctx.textAlign = 'left';
-    ctx.strokeText(f0.cfg.name, 50, topY + 56);
+    ctx.strokeText(f0.cfg.name, barStartL + 4, topY + 42);
     ctx.fillStyle = '#6bff8f';
-    ctx.fillText(f0.cfg.name, 50, topY + 56);
+    ctx.fillText(f0.cfg.name, barStartL + 4, topY + 42);
 
     ctx.textAlign = 'right';
-    ctx.strokeText(f1.cfg.name, W - 50, topY + 56);
+    ctx.strokeText(f1.cfg.name, barStartR + barW - 4, topY + 42);
     ctx.fillStyle = '#ff7b88';
-    ctx.fillText(f1.cfg.name, W - 50, topY + 56);
+    ctx.fillText(f1.cfg.name, barStartR + barW - 4, topY + 42);
+    ctx.restore();
+
+    // Round Win Stars (near center)
+    for (let r = 0; r < 2; r++) {
+      drawRoundStar(barEndL - 12 - r * 22, topY + 36, r < f0.rounds);
+      drawRoundStar(barStartR + 12 + r * 22, topY + 36, r < f1.rounds);
+    }
+
+    // Special Meters (positioned cleanly under portraits/names, keeping bottom free for touch controls)
+    drawMeter(18, portY + portSize + 7, 210, 11, f0.meter, true, f0.cfg.projColor);
+    drawMeter(W - 18 - 210, portY + portSize + 7, 210, 11, f1.meter, false, f1.cfg.projColor);
+
+    // Side Combo Counters
+    if (f0.comboCount >= 2 && f0.comboTimer > 0) {
+      drawComboBadge(26, 152, f0.comboCount, f0.comboTimer, true, '#5ef27c');
+    }
+    if (f1.comboCount >= 2 && f1.comboTimer > 0) {
+      drawComboBadge(W - 26, 152, f1.comboCount, f1.comboTimer, false, '#ff6b78');
+    }
 
     // Center arcade banner (ROUND 1 / FIGHT! / K.O.!)
     if (bannerText) {
       ctx.save();
+      // Dramatic dark horizontal band behind banner
+      const bandGrad = ctx.createLinearGradient(0, H / 2 - 74, 0, H / 2 + 44);
+      bandGrad.addColorStop(0, 'rgba(0,0,0,0)');
+      bandGrad.addColorStop(0.2, 'rgba(10,8,20,0.68)');
+      bandGrad.addColorStop(0.8, 'rgba(10,8,20,0.68)');
+      bandGrad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = bandGrad;
+      ctx.fillRect(0, H / 2 - 74, W, 118);
+
       ctx.textAlign = 'center';
       ctx.font = '900 72px Impact, Arial Black, sans-serif';
-      ctx.strokeStyle = '#240500'; ctx.lineWidth = 10;
-      ctx.strokeText(bannerText, W / 2, H / 2 - 12);
-      const grad = ctx.createLinearGradient(0, H / 2 - 70, 0, H / 2);
+      ctx.strokeStyle = '#240500';
+      ctx.lineWidth = 10;
+      ctx.strokeText(bannerText, W / 2, H / 2 - 10);
+      const grad = ctx.createLinearGradient(0, H / 2 - 68, 0, H / 2 + 2);
       grad.addColorStop(0, '#fff7a8');
       grad.addColorStop(0.5, '#ffcc00');
       grad.addColorStop(1, '#ff4800');
       ctx.fillStyle = grad;
-      ctx.fillText(bannerText, W / 2, H / 2 - 12);
+      ctx.fillText(bannerText, W / 2, H / 2 - 10);
 
       if (bannerSub) {
         ctx.font = '800 18px system-ui, sans-serif';
-        ctx.strokeStyle = '#000'; ctx.lineWidth = 5;
-        ctx.strokeText(bannerSub, W / 2, H / 2 + 26);
+        ctx.strokeStyle = '#000';
+        ctx.lineWidth = 5;
+        ctx.strokeText(bannerSub, W / 2, H / 2 + 28);
         ctx.fillStyle = '#fff';
-        ctx.fillText(bannerSub, W / 2, H / 2 + 26);
+        ctx.fillText(bannerSub, W / 2, H / 2 + 28);
       }
       ctx.restore();
     }
   }
 
+  function drawPortrait(x, y, size, f, isLeft) {
+    const headImg = imgHeads[f.rosterKey];
+    const hitShake = f.flashTimer > 0 ? Math.sin(gameTime * 80) * 3 : 0;
+    const px = x + hitShake;
+    const py = y;
+
+    ctx.save();
+    // Dark frame background
+    const bgGrad = ctx.createLinearGradient(px, py, px, py + size);
+    bgGrad.addColorStop(0, isLeft ? '#123820' : '#3d1016');
+    bgGrad.addColorStop(1, '#0c0b14');
+    ctx.fillStyle = bgGrad;
+    ctx.beginPath();
+    ctx.roundRect(px, py, size, size, 6);
+    ctx.fill();
+
+    // Clip head inside frame
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(px + 2, py + 2, size - 4, size - 4, 4);
+    ctx.clip();
+    if (headImg && headImg.complete && headImg.naturalWidth > 0) {
+      if (f.hp <= 0) ctx.filter = 'grayscale(100%) brightness(0.6)';
+      const desiredFacing = isLeft ? 1 : -1;
+      const needFlip = (f.cfg.headFacing || 1) !== desiredFacing;
+      // Frame the face cleanly from crown/beanie to chin (exclude extended lower neck)
+      const sw = headImg.naturalWidth;
+      const sh = Math.round(headImg.naturalHeight * 0.80);
+      const inner = size - 4;
+      const sc = Math.min(inner / sw, inner / sh);
+      const drawW = sw * sc;
+      const drawH = sh * sc;
+      const offsetX = (size - drawW) / 2;
+      const offsetY = (size - drawH) / 2;
+      if (needFlip) {
+        ctx.translate(px + size, py);
+        ctx.scale(-1, 1);
+        ctx.drawImage(headImg, 0, 0, sw, sh, offsetX, offsetY, drawW, drawH);
+      } else {
+        ctx.drawImage(headImg, 0, 0, sw, sh, px + offsetX, py + offsetY, drawW, drawH);
+      }
+      ctx.filter = 'none';
+    }
+    if (f.flashTimer > 0) {
+      ctx.fillStyle = 'rgba(255, 60, 40, 0.45)';
+      ctx.fillRect(px, py, size, size);
+    }
+    ctx.restore();
+
+    // Crisp outer + team border
+    ctx.strokeStyle = '#000';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.roundRect(px, py, size, size, 6);
+    ctx.stroke();
+
+    ctx.strokeStyle = f.flashTimer > 0 ? '#fff' : (isLeft ? '#2ecc51' : '#d92638');
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.roundRect(px, py, size, size, 6);
+    ctx.stroke();
+
+    // Small P1 / P2 tag in bottom corner
+    ctx.fillStyle = isLeft ? '#2ecc51' : '#d92638';
+    ctx.fillRect(isLeft ? px + 2 : px + size - 20, py + size - 14, 18, 12);
+    ctx.fillStyle = '#000';
+    ctx.font = '900 10px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(isLeft ? 'P1' : 'P2', isLeft ? px + 11 : px + size - 11, py + size - 4.5);
+    ctx.restore();
+  }
+
+  function drawRoundStar(cx, cy, won) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.beginPath();
+    const spikes = 5, outerR = 8, innerR = 3.8;
+    for (let i = 0; i < spikes * 2; i++) {
+      const r = i % 2 === 0 ? outerR : innerR;
+      const a = (i * Math.PI) / spikes - Math.PI / 2;
+      if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+      else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    ctx.closePath();
+    ctx.fillStyle = won ? '#ffcc00' : 'rgba(20, 18, 30, 0.72)';
+    ctx.fill();
+    ctx.strokeStyle = won ? '#fff7a8' : 'rgba(255, 255, 255, 0.35)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawSlantedRect(x, y, w, h, skew) {
+    ctx.beginPath();
+    ctx.moveTo(x + skew, y);
+    ctx.lineTo(x + w + skew, y);
+    ctx.lineTo(x + w, y + h);
+    ctx.lineTo(x, y + h);
+    ctx.closePath();
+  }
+
   function drawBar(x, y, w, h, hp, trailHp, alignRight, cfg) {
-    ctx.fillStyle = '#5a0c12';
-    ctx.fillRect(x, y, w, h);
+    const skew = alignRight ? 8 : -8;
+    const lowHp = hp > 0 && hp <= 25;
+
+    ctx.save();
+    // Clip all fills inside the slanted bar
+    drawSlantedRect(x, y, w, h, skew);
+    ctx.fillStyle = '#3d070c';
+    ctx.fill();
+
+    ctx.save();
+    ctx.clip();
 
     // Red delayed damage trail
-    const tw = (trailHp / 100) * w;
-    ctx.fillStyle = '#ff3b30';
-    ctx.fillRect(alignRight ? x + (w - tw) : x, y, tw, h);
+    if (trailHp > 0) {
+      const tw = (trailHp / 100) * w;
+      ctx.fillStyle = '#e52521';
+      drawSlantedRect(alignRight ? x + (w - tw) : x, y, tw, h, skew);
+      ctx.fill();
+    }
 
-    // SF2 bright yellow HP bar
-    const hw = (hp / 100) * w;
-    const g = ctx.createLinearGradient(0, y, 0, y + h);
-    g.addColorStop(0, '#fff36b');
-    g.addColorStop(1, '#f5a600');
-    ctx.fillStyle = g;
-    ctx.fillRect(alignRight ? x + (w - hw) : x, y, hw, h);
+    // Main HP bar (SF2 yellow-gold, pulsing danger orange-red when <= 25%)
+    if (hp > 0) {
+      const hw = (hp / 100) * w;
+      const g = ctx.createLinearGradient(0, y, 0, y + h);
+      if (lowHp && Math.sin(gameTime * 18) > 0) {
+        g.addColorStop(0, '#ffae42');
+        g.addColorStop(1, '#ff2a1a');
+      } else {
+        g.addColorStop(0, '#fff77a');
+        g.addColorStop(0.55, '#ffcc00');
+        g.addColorStop(1, '#e88b00');
+      }
+      ctx.fillStyle = g;
+      drawSlantedRect(alignRight ? x + (w - hw) : x, y, hw, h, skew);
+      ctx.fill();
+    }
 
-    ctx.strokeStyle = '#fff';
-    ctx.lineWidth = 3;
-    ctx.strokeRect(x, y, w, h);
+    // Top glossy highlight
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
+    ctx.fillRect(x - 12, y, w + 24, h * 0.34);
+
+    // Subtle 25% tick marks
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.28)';
+    ctx.lineWidth = 1.5;
+    for (let i = 1; i <= 3; i++) {
+      const tx = x + (w * i) / 4;
+      ctx.beginPath();
+      ctx.moveTo(tx + skew, y);
+      ctx.lineTo(tx, y + h);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Double arcade border (black outline + bright inner frame)
+    drawSlantedRect(x, y, w, h, skew);
+    ctx.strokeStyle = '#000';
+    ctx.lineWidth = 5;
+    ctx.stroke();
+    ctx.strokeStyle = lowHp ? '#ff7b7b' : '#fff';
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+    ctx.restore();
   }
 
   function drawMeter(x, y, w, h, val, leftAlign, color) {
-    ctx.fillStyle = 'rgba(0,0,0,0.65)';
-    ctx.fillRect(x, y, w, h);
+    const ready = val >= MOVES.special.cost;
+    const skew = leftAlign ? -5 : 5;
+
+    ctx.save();
+    drawSlantedRect(x, y, w, h, skew);
+    ctx.fillStyle = 'rgba(8, 8, 16, 0.78)';
+    ctx.fill();
+
+    ctx.save();
+    ctx.clip();
     const mw = (val / 100) * w;
-    ctx.fillStyle = val >= MOVES.special.cost ? color : '#777';
-    ctx.fillRect(leftAlign ? x : x + (w - mw), y, mw, h);
-    ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+    if (mw > 0) {
+      if (ready) {
+        const pulse = 0.78 + Math.sin(gameTime * 14) * 0.22;
+        ctx.globalAlpha = pulse;
+        ctx.fillStyle = color;
+      } else {
+        ctx.fillStyle = '#5c667a';
+      }
+      drawSlantedRect(leftAlign ? x : x + (w - mw), y, mw, h, skew);
+      ctx.fill();
+    }
+
+    // Specular highlight
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
+    ctx.fillRect(x - 8, y, w + 16, h * 0.36);
+
+    // Cost threshold tick (shows exact point where Special becomes usable)
+    const costX = leftAlign ? x + (MOVES.special.cost / 100) * w : x + w - (MOVES.special.cost / 100) * w;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
     ctx.lineWidth = 1.5;
-    ctx.strokeRect(x, y, w, h);
+    ctx.beginPath();
+    ctx.moveTo(costX + skew, y);
+    ctx.lineTo(costX, y + h);
+    ctx.stroke();
+    ctx.restore();
+
+    // Border
+    drawSlantedRect(x, y, w, h, skew);
+    ctx.strokeStyle = '#000';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.strokeStyle = ready ? '#ffcc00' : 'rgba(255, 255, 255, 0.55)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Pulsing "SPECIAL READY!" label
+    if (ready) {
+      const blink = 0.65 + Math.sin(gameTime * 12) * 0.35;
+      ctx.globalAlpha = blink;
+      ctx.font = '900 11px Impact, Arial Black, sans-serif';
+      ctx.textAlign = leftAlign ? 'left' : 'right';
+      const lx = leftAlign ? x + 2 : x + w - 2;
+      ctx.strokeStyle = '#000';
+      ctx.lineWidth = 3;
+      ctx.strokeText('SPECIAL READY!', lx, y + h + 13);
+      ctx.fillStyle = '#ffe047';
+      ctx.fillText('SPECIAL READY!', lx, y + h + 13);
+    }
+    ctx.restore();
+  }
+
+  function drawComboBadge(x, y, count, timer, leftAlign, accent) {
+    ctx.save();
+    const pop = 1 + Math.max(0, (timer - 0.85) * 1.4);
+    const alpha = Math.min(1, timer * 2.5);
+    ctx.globalAlpha = alpha;
+    ctx.translate(x, y);
+    ctx.scale(pop, pop);
+
+    ctx.textAlign = leftAlign ? 'left' : 'right';
+    ctx.font = '900 42px Impact, Arial Black, sans-serif';
+    ctx.strokeStyle = '#180500';
+    ctx.lineWidth = 7;
+    ctx.strokeText(String(count), 0, 0);
+    const numGrad = ctx.createLinearGradient(0, -38, 0, 4);
+    numGrad.addColorStop(0, '#fff8a6');
+    numGrad.addColorStop(0.55, '#ffcc00');
+    numGrad.addColorStop(1, '#ff4d00');
+    ctx.fillStyle = numGrad;
+    ctx.fillText(String(count), 0, 0);
+
+    ctx.font = '900 16px Impact, Arial Black, sans-serif';
+    ctx.strokeStyle = '#000';
+    ctx.lineWidth = 4;
+    ctx.strokeText('HITS!', 0, 18);
+    ctx.fillStyle = accent;
+    ctx.fillText('HITS!', 0, 18);
+
+    // Small depleting combo bar
+    const bw = 64, bh = 4;
+    const bx = leftAlign ? 0 : -bw;
+    ctx.fillStyle = 'rgba(0,0,0,0.65)';
+    ctx.fillRect(bx, 23, bw, bh);
+    const ratio = Math.max(0, Math.min(1, timer / 1.1));
+    ctx.fillStyle = '#ffcc00';
+    ctx.fillRect(leftAlign ? bx : bx + bw * (1 - ratio), 23, bw * ratio, bh);
+    ctx.restore();
   }
 
   function drawParticlesAndPopups() {
+    // 1. Dust puffs & spark particles
     for (const p of particles) {
-      ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+      const ratio = Math.max(0, p.life / p.maxLife);
+      ctx.globalAlpha = ratio;
       ctx.fillStyle = p.color;
-      ctx.fillRect(p.x - cameraX - p.size / 2, p.y - p.size / 2, p.size, p.size);
+      if (p.shape === 'dust') {
+        const r = p.size * (1.25 - ratio * 0.45);
+        ctx.beginPath();
+        ctx.arc(p.x - cameraX, p.y, r, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillRect(p.x - cameraX - p.size / 2, p.y - p.size / 2, p.size, p.size);
+      }
     }
     ctx.globalAlpha = 1;
+
+    // 2. Street Fighter II Hit-sparks & Block Shields
+    for (const e of effects) {
+      const progress = 1 - Math.max(0, e.life / e.maxLife);
+      const alpha = Math.max(0, 1 - progress);
+      const ex = e.x - cameraX;
+      const ey = e.y;
+      ctx.save();
+      ctx.translate(ex, ey);
+      ctx.globalAlpha = alpha;
+
+      if (e.type === 'hitspark') {
+        const sc = e.scale * (0.65 + progress * 0.85);
+        ctx.scale(sc, sc);
+        ctx.rotate(e.rot + progress * 0.45);
+
+        // Expanding shockwave ring
+        ctx.strokeStyle = e.isKo ? '#ff5522' : '#ffdd44';
+        ctx.lineWidth = 3.5 * alpha;
+        ctx.beginPath();
+        ctx.arc(0, 0, 14 + progress * 34, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Outer orange-red jagged comic starburst
+        const spikes = 10;
+        ctx.beginPath();
+        for (let i = 0; i < spikes * 2; i++) {
+          const r = i % 2 === 0 ? 34 : 11;
+          const a = (i * Math.PI) / spikes;
+          if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+          else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+        }
+        ctx.closePath();
+        ctx.fillStyle = e.isKo ? '#ff3311' : '#ff7b00';
+        ctx.fill();
+
+        // Inner yellow-white flash star
+        ctx.beginPath();
+        for (let i = 0; i < spikes * 2; i++) {
+          const r = i % 2 === 0 ? 22 : 7;
+          const a = (i * Math.PI) / spikes + 0.15;
+          if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+          else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+        }
+        ctx.closePath();
+        ctx.fillStyle = '#fff9c4';
+        ctx.fill();
+      } else if (e.type === 'blockshield') {
+        const rad = 16 + progress * 24;
+        // Cyan guard ring
+        ctx.strokeStyle = '#38d9ff';
+        ctx.lineWidth = 5 * alpha;
+        ctx.beginPath();
+        ctx.arc(0, 0, rad, 0, Math.PI * 2);
+        ctx.stroke();
+        // Inner white flash ring
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.5 * alpha;
+        ctx.beginPath();
+        ctx.arc(0, 0, rad * 0.68, 0, Math.PI * 2);
+        ctx.stroke();
+        // Cross glint
+        ctx.beginPath();
+        ctx.moveTo(-rad * 0.5, 0); ctx.lineTo(rad * 0.5, 0);
+        ctx.moveTo(0, -rad * 0.5); ctx.lineTo(0, rad * 0.5);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 3. Text popups
     for (const pop of popups) {
       ctx.save();
       ctx.globalAlpha = Math.max(0, pop.life / pop.maxLife);
@@ -1164,15 +1804,22 @@
     const realDt = Math.min(0.05, (now - lastRealMs) / 1000);
     lastRealMs = now;
 
-    // Trauma decay always runs in real time (game-feel skill)
+    // Real-time VFX timers (trauma, K.O. flash/slow-mo, hit-sparks)
     if (trauma > 0) {
       trauma = Math.max(0, trauma - 1.65 * realDt);
       shakeClock += realDt * 34;
     }
+    if (koFlash > 0) koFlash = Math.max(0, koFlash - 3.0 * realDt);
+    if (koSlowMo > 0) koSlowMo = Math.max(0, koSlowMo - realDt);
+    for (let i = effects.length - 1; i >= 0; i--) {
+      effects[i].life -= realDt;
+      if (effects[i].life <= 0) effects.splice(i, 1);
+    }
 
     const inHitStop = now < hitStopUntil;
     if (!inHitStop && mode !== 'menu' && mode !== 'net-guest') {
-      accum += realDt;
+      const simScale = koSlowMo > 0 ? 0.32 : 1;
+      accum += realDt * simScale;
       while (accum >= FIXED_DT) {
         stepSimulation(FIXED_DT);
         accum -= FIXED_DT;
@@ -1183,7 +1830,8 @@
       // Local particle animation on guest
       for (let i = particles.length - 1; i >= 0; i--) {
         const p = particles[i];
-        p.x += p.vx * realDt; p.y += p.vy * realDt; p.vy += 420 * realDt;
+        p.x += p.vx * realDt; p.y += p.vy * realDt;
+        if (p.shape !== 'dust') p.vy += 420 * realDt;
         p.life -= realDt;
         if (p.life <= 0) particles.splice(i, 1);
       }
@@ -1205,6 +1853,10 @@
       drawFighter(fighters[1]);
       drawProjectiles();
       drawParticlesAndPopups();
+      if (koFlash > 0) {
+        ctx.fillStyle = `rgba(255, 248, 200, ${koFlash * 0.65})`;
+        ctx.fillRect(0, 0, W, H);
+      }
       drawHUD();
     }
     ctx.restore();
@@ -1336,7 +1988,7 @@
         x: Math.round(f.x), y: Math.round(f.y), fc: f.facing,
         hp: Math.round(f.hp), thp: Math.round(f.trailHp), mt: Math.round(f.meter),
         r: f.rounds, s: f.state, st: +f.stateTime.toFixed(3), mn: f.moveName,
-        fl: +f.flashTimer.toFixed(2)
+        fl: +f.flashTimer.toFixed(2), cc: f.comboCount, ct: +f.comboTimer.toFixed(2)
       })),
       pr: projectiles.map(p => ({ x: Math.round(p.x), y: Math.round(p.y), c: p.color, cr: p.core, x2: p.isCross })),
       ev: netEventsQueue
@@ -1358,7 +2010,7 @@
       f.x = d.x; f.y = d.y; f.facing = d.fc;
       f.hp = d.hp; f.trailHp = d.thp; f.meter = d.mt;
       f.rounds = d.r; f.state = d.s; f.stateTime = d.st; f.moveName = d.mn;
-      f.flashTimer = d.fl;
+      f.flashTimer = d.fl; f.comboCount = d.cc || 0; f.comboTimer = d.ct || 0;
     });
     projectiles = s.pr.map(p => ({ x: p.x, y: p.y, color: p.c, core: p.cr, isCross: p.x2 }));
 
@@ -1385,6 +2037,7 @@
   function backToMenu() {
     closeNet();
     mode = 'menu';
+    document.getElementById('shell').classList.remove('in-match');
     document.getElementById('lobby-overlay').classList.add('hidden');
     document.getElementById('end-overlay').classList.add('hidden');
     document.getElementById('menu-overlay').classList.remove('hidden');
