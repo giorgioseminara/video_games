@@ -1,4 +1,4 @@
-/* QULO FIGHTER — Piazzale Qulo Edition
+/* PIAZZALE QULO FIGHTER
  * Architettura basata sulle skill della repo:
  * - game-feel: hit-stop a livelli, trauma camera shake in tempo reale, squash/stretch, spark & flash
  * - input-systems: codici fisici (event.code), action buffer in game-time, supporto gamepad con deadzone radiale
@@ -88,7 +88,7 @@
   const DEFAULT_ROSTER = [ROSTER_KEYS[0], ROSTER_KEYS[1] || ROSTER_KEYS[0]];
 
   // --- OPTIONS / ACCESSIBILITY (game-feel) ---
-  const opts = { audio: true, crt: true, shake: true, touch: false };
+  const opts = { audio: true, crt: true, shake: true, touch: false }; // shake sempre attivo (scelta di design, niente pulsante)
 
   // --- WEB AUDIO 90s ARCADE SYNTH ---
   let audioCtx = null;
@@ -241,6 +241,114 @@
     }
   }
 
+  // --- MUSICA DEL MENU (chiptune originale, sintetizzata con Web Audio) ---
+  // Loop di 4 battute (La min - Fa - Sol - Mi) a 150 BPM: melodia a onda quadra,
+  // basso a triangolo in ottave, cassa/rullante/charleston a rumore.
+  // Parte al primo tocco/tasto nel menu (i browser bloccano l'audio automatico) e si ferma in partita.
+  const MUSIC_STEP = 60 / 150 / 4; // sedicesimi
+  const MUSIC_LEAD = [ // [passo, nota MIDI, durata in passi]
+    [0, 69, 2], [2, 72, 2], [4, 76, 3], [7, 74, 1], [8, 72, 2], [10, 69, 2], [12, 76, 4],
+    [16, 77, 3], [19, 76, 1], [20, 74, 2], [22, 72, 2], [24, 69, 4], [28, 72, 2], [30, 74, 2],
+    [32, 71, 2], [34, 74, 2], [36, 79, 3], [39, 77, 1], [40, 76, 2], [42, 74, 2], [44, 71, 4],
+    [48, 68, 2], [50, 71, 2], [52, 76, 2], [54, 80, 2], [56, 83, 4], [60, 81, 2], [62, 80, 2]
+  ];
+  const MUSIC_BASS_ROOTS = [45, 41, 43, 40]; // La, Fa, Sol, Mi
+  const music = { timer: null, gain: null, nextTime: 0, step: 0, noise: null };
+  const midiHz = (n) => 440 * Math.pow(2, (n - 69) / 12);
+
+  function musicTone(ac, type, freq, t, dur, vol) {
+    const o = ac.createOscillator();
+    const g = ac.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(freq, t);
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+    o.connect(g); g.connect(music.gain);
+    o.start(t); o.stop(t + dur + 0.02);
+  }
+  function musicNoise(ac, t, dur, vol, hp) {
+    const src = ac.createBufferSource();
+    src.buffer = music.noise;
+    const f = ac.createBiquadFilter();
+    f.type = 'highpass'; f.frequency.value = hp;
+    const g = ac.createGain();
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+    src.connect(f); f.connect(g); g.connect(music.gain);
+    src.start(t); src.stop(t + dur + 0.02);
+  }
+  function musicPlayStep(ac, s, t) {
+    const bar = (s / 16) | 0;
+    const inBar = s % 16;
+    for (const [st, n, len] of MUSIC_LEAD) {
+      if (st === s) musicTone(ac, 'square', midiHz(n), t, len * MUSIC_STEP * 0.92, 0.10);
+    }
+    if (inBar % 2 === 0) { // basso in ottave a crome
+      const root = MUSIC_BASS_ROOTS[bar];
+      musicTone(ac, 'triangle', midiHz(inBar % 4 === 0 ? root : root + 12), t, MUSIC_STEP * 1.8, 0.30);
+    }
+    if (inBar === 0 || inBar === 8 || inBar === 10) { // cassa
+      const o = ac.createOscillator(); const g = ac.createGain();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(45, t + 0.12);
+      g.gain.setValueAtTime(0.45, t); g.gain.exponentialRampToValueAtTime(0.0008, t + 0.14);
+      o.connect(g); g.connect(music.gain); o.start(t); o.stop(t + 0.16);
+    }
+    if (inBar === 4 || inBar === 12) musicNoise(ac, t, 0.14, 0.22, 1200); // rullante
+    if (inBar % 4 === 2) musicNoise(ac, t, 0.04, 0.10, 7000);              // charleston
+  }
+  function musicSchedule() {
+    const ac = audioCtx;
+    if (!ac || !music.gain) return;
+    // Se il timer è rimasto indietro (scheda rallentata), riparti da adesso invece di suonare tutto insieme
+    if (music.nextTime < ac.currentTime - 0.05) music.nextTime = ac.currentTime + 0.02;
+    while (music.nextTime < ac.currentTime + 0.15) {
+      musicPlayStep(ac, music.step % 64, music.nextTime);
+      music.nextTime += MUSIC_STEP;
+      music.step++;
+    }
+  }
+  function startMenuMusic() {
+    if (music.timer || mode !== 'menu' || document.hidden) return;
+    const ac = ensureAudio();
+    if (!ac) return;
+    if (!music.noise) {
+      music.noise = ac.createBuffer(1, Math.floor(ac.sampleRate * 0.2), ac.sampleRate);
+      const d = music.noise.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    music.gain = ac.createGain();
+    music.gain.gain.setValueAtTime(0.0001, ac.currentTime);
+    music.gain.gain.exponentialRampToValueAtTime(0.35, ac.currentTime + 0.5);
+    music.gain.connect(ac.destination);
+    music.nextTime = ac.currentTime + 0.08;
+    music.step = 0;
+    music.timer = setInterval(musicSchedule, 25);
+    musicSchedule();
+  }
+  function stopMenuMusic() {
+    if (!music.timer) return;
+    clearInterval(music.timer);
+    music.timer = null;
+    const ac = audioCtx;
+    const g = music.gain;
+    music.gain = null;
+    if (ac && g) {
+      g.gain.cancelScheduledValues(ac.currentTime);
+      g.gain.setValueAtTime(Math.max(0.0001, g.gain.value), ac.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + 0.4);
+      setTimeout(() => { try { g.disconnect(); } catch (_) {} }, 600);
+    }
+  }
+  // Primo tocco/tasto: i browser permettono l'audio solo dopo un gesto dell'utente.
+  ['pointerdown', 'keydown'].forEach(ev => window.addEventListener(ev, () => {
+    if (mode === 'menu') startMenuMusic();
+  }, true));
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stopMenuMusic();
+    else if (mode === 'menu' && audioCtx) startMenuMusic();
+  });
+
   // --- INPUT SYSTEM (physical codes + game-time action buffer + gamepad + touch) ---
   const keys = Object.create(null);
   const touchState = { left: false, right: false, up: false, down: false, punch: false, kick: false, special: false };
@@ -339,10 +447,11 @@
   let bannerText = '';
   let bannerSub = '';
   let cameraX = (STAGE_W - W) / 2;
-  // Zoom della scena: 1.2x sui telefoni (scelto dopo prova sul dispositivo), 1x sul desktop.
+  // Zoom della scena: 1.2x sui telefoni, 1.1x sul PC (valori scelti dopo prova).
   // ?zoom=N (1..1.6) lo forza per le prove, ?zoom=1 lo disattiva.
   const ZOOM_PARAM = parseFloat(new URLSearchParams(location.search).get('zoom'));
   const TOUCH_ZOOM = 1.2;
+  const DESKTOP_ZOOM = 1.1;
   let sceneZoom = 1;
 
   // Game-feel: trauma shake, hit-stop, K.O. slow-mo & flash (real-time decoupled)
@@ -388,6 +497,7 @@
   }
 
   function resetMatch(newMode) {
+    stopMenuMusic();
     mode = newMode;
     pausedByMenu = false;
     wasPausedByPortrait = false;
@@ -2092,7 +2202,7 @@
     }
     // Zoom della scena (sfondo + lottatori; HUD escluso).
     // Si riduce da solo quando i lottatori si allontanano, così restano entrambi inquadrati.
-    const zoomMax = Math.min(1.6, Math.max(1, ZOOM_PARAM || (isTouchDevice ? TOUCH_ZOOM : 1)));
+    const zoomMax = Math.min(1.6, Math.max(1, ZOOM_PARAM || (isTouchDevice ? TOUCH_ZOOM : DESKTOP_ZOOM)));
     let _z = 1;
     if (zoomMax > 1 && fighters.length === 2) {
       const dist = Math.abs(fighters[1].x - fighters[0].x);
@@ -2265,6 +2375,7 @@
           createFighter(0, DEFAULT_ROSTER[0], STAGE_W / 2 - 190, 1),
           createFighter(1, DEFAULT_ROSTER[1], STAGE_W / 2 + 190, -1)
         ];
+        stopMenuMusic();
         mode = 'net-guest';
         pausedByMenu = false;
         document.getElementById('pause-overlay').classList.add('hidden');
@@ -2482,6 +2593,7 @@
   function backToMenu() {
     closeNet();
     mode = 'menu';
+    startMenuMusic();
     pausedByMenu = false;
     wasPausedByPortrait = false;
     document.getElementById('pause-overlay').classList.add('hidden');
@@ -2713,6 +2825,7 @@
 
   // Sync audio/CRT toggle helpers (shared between desktop #topbar and mobile #pause-overlay)
   function syncAudioUI() {
+    if (!opts.audio) stopMenuMusic(); else startMenuMusic();
     const txt = opts.audio ? 'AUDIO ON' : 'AUDIO OFF';
     ['btn-audio', 'pm-audio'].forEach(id => {
       const el = document.getElementById(id);
@@ -2731,16 +2844,6 @@
   // Topbar toggles (desktop + menu)
   document.getElementById('btn-audio').onclick = () => { opts.audio = !opts.audio; syncAudioUI(); };
   document.getElementById('btn-crt').onclick = () => { opts.crt = !opts.crt; syncCrtUI(); };
-  document.getElementById('btn-shake').onclick = (e) => {
-    opts.shake = !opts.shake;
-    e.target.textContent = opts.shake ? 'SHAKE ON' : 'SHAKE OFF';
-    e.target.classList.toggle('active', opts.shake);
-  };
-  document.getElementById('btn-touch').onclick = (e) => {
-    opts.touch = !opts.touch;
-    e.target.classList.toggle('active', opts.touch);
-    syncMobileLayout();
-  };
   document.getElementById('btn-fullscreen').onclick = toggleFullscreen;
 
   // Mobile pause button & overlay
@@ -2877,11 +2980,8 @@
     }
   });
 
-  // Auto-enable touch state flag on touch devices (visibility controlled by syncMobileLayout)
-  if (isTouchDevice) {
-    opts.touch = true;
-    document.getElementById('btn-touch').classList.add('active');
-  }
+  // Comandi touch automatici sui telefoni (niente pulsante: sul PC non servono; per provarli ?touch=1)
+  if (isTouchDevice) opts.touch = true;
   syncMobileLayout();
 
   // Auto-join if ?room=XXXX is in URL

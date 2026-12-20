@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-title" content="Qulo Fighter" />
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="apple-touch-icon" href="assets/icon-180.png" />
-  <title>QULO FIGHTER — Piazzale Qulo</title>
+  <title>PIAZZALE QULO FIGHTER</title>
   <style>
     :root {
       --bg: #0c0b14;
@@ -120,6 +120,20 @@
       -webkit-background-clip: text; -webkit-text-fill-color: transparent;
       filter: drop-shadow(0 4px 0 #4a0d00) drop-shadow(0 8px 18px rgba(0,0,0,0.8));
     }
+    /* Logo a due piani: "PIAZZALE QULO" piccolo tra due filetti, "FIGHTER" grande */
+    .logo-kicker {
+      display: flex; align-items: center; gap: 12px;
+      font-family: 'Impact', 'Arial Black', sans-serif;
+      font-size: clamp(16px, 3.4vw, 34px); letter-spacing: clamp(3px, 0.9vw, 9px);
+      color: #fff; text-shadow: 0 3px 0 #4a0d00, 0 6px 14px rgba(0,0,0,0.8);
+      margin-bottom: -2px;
+    }
+    .logo-kicker::before, .logo-kicker::after {
+      content: ''; height: 3px; width: clamp(24px, 6vw, 70px);
+      background: linear-gradient(90deg, transparent, #ffcc00);
+    }
+    .logo-kicker::after { transform: scaleX(-1); }
+    .logo-title.logo-big { font-size: clamp(40px, 10vw, 104px); letter-spacing: 4px; }
     .logo-edition {
       font-family: system-ui, sans-serif; font-size: clamp(11px, 1.5vw, 15px);
       font-weight: 800; color: #b9ffcb; letter-spacing: 2px;
@@ -361,6 +375,11 @@
     .rotate-title { font-size: 28px; color: var(--gold); letter-spacing: 1.5px; margin: 0; }
     .rotate-sub { font-family: system-ui, sans-serif; font-size: 14px; color: #ccc; max-width: 280px; margin: 0; }
 
+    /* Schermo intero: niente limite di larghezza né cornice, il gioco riempie il monitor
+       (resta 16:9: su monitor 16:10 o ultrawide rimangono bande nere sottili) */
+    html:fullscreen #shell { max-width: none; border: 0; box-shadow: none; }
+    html:-webkit-full-screen #shell { max-width: none; border: 0; box-shadow: none; }
+
     /* iOS Add-to-Home-Screen hint & iframe fullscreen link */
     .hint-bar {
       display: flex; align-items: center; gap: 8px;
@@ -381,6 +400,8 @@
       .overlay { padding: 8px 12px; justify-content: safe center; overflow-y: auto; }
       .logo-sub { font-size: clamp(9px, 2.6dvh, 11px); letter-spacing: 2px; margin-bottom: 2px; }
       .logo-title { font-size: clamp(22px, 11dvh, 42px); }
+      .logo-kicker { font-size: clamp(13px, 6dvh, 22px); }
+      .logo-title.logo-big { font-size: clamp(30px, 17dvh, 64px); }
       .logo-edition { font-size: clamp(10px, 3dvh, 13px); margin: 3px 0 10px; }
       .menu-grid { gap: 8px; margin-bottom: 8px; }
       .arcade-btn { font-size: clamp(13px, 4.2dvh, 17px); padding: 7px 14px; }
@@ -415,8 +436,6 @@
       <button id="btn-menu-top" class="mini-btn" title="Torna al menu">MENU</button>
       <button id="btn-audio" class="mini-btn active">AUDIO ON</button>
       <button id="btn-crt" class="mini-btn active">CRT ON</button>
-      <button id="btn-shake" class="mini-btn active">SHAKE ON</button>
-      <button id="btn-touch" class="mini-btn">TOUCH</button>
       <button id="btn-fullscreen" class="mini-btn" style="display:none;">SCHERMO INTERO</button>
     </div>
 
@@ -425,8 +444,9 @@
     <!-- MAIN MENU -->
     <div id="menu-overlay" class="overlay">
       <div class="logo-sub">QULO CUP • ARCADE EDITION</div>
-      <h1 class="logo-title">QULO FIGHTER</h1>
-      <div class="logo-edition">★ PIAZZALE QULO ★</div>
+      <div class="logo-kicker">PIAZZALE QULO</div>
+      <h1 class="logo-title logo-big">FIGHTER</h1>
+      <div class="logo-edition">★ CATANIA ★</div>
 
       <div class="menu-grid">
         <button id="play-cpu" class="arcade-btn btn-cpu">1P VS CPU</button>
@@ -562,7 +582,7 @@
   <div id="portrait-overlay" aria-live="polite">
     <div class="rotate-icon">📱</div>
     <h2 class="rotate-title">RUOTA IL TELEFONO</h2>
-    <p class="rotate-sub">Qulo Fighter si gioca in orizzontale a tutto schermo.</p>
+    <p class="rotate-sub">Piazzale Qulo Fighter si gioca in orizzontale a tutto schermo.</p>
   </div>
 
   <!-- PeerJS per multiplayer online P2P -->
@@ -570,6 +590,6 @@
   <script src="js/heads.js?v=6"></script>
   <script src="js/arena.js"></script>
   <script src="js/net-config.js?v=1"></script>
-  <script src="js/game.js?v=24"></script>
+  <script src="js/game.js?v=27"></script>
 </body>
 </html>
