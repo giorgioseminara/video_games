@@ -339,6 +339,9 @@
   let bannerText = '';
   let bannerSub = '';
   let cameraX = (STAGE_W - W) / 2;
+  // Zoom di prova: ?zoom=1.2 (max 1.6). Senza parametro la scena resta a 1x.
+  const ZOOM_MAX = Math.min(1.6, Math.max(1, parseFloat(new URLSearchParams(location.search).get('zoom')) || 1));
+  let sceneZoom = 1;
 
   // Game-feel: trauma shake, hit-stop, K.O. slow-mo & flash (real-time decoupled)
   let hitStopUntil = 0;
@@ -2085,12 +2088,30 @@
       const sh = trauma * trauma;
       ctx.translate(Math.sin(shakeClock * 1.7) * 14 * sh, Math.sin(shakeClock * 2.3) * 9 * sh);
     }
+    // Zoom di prova della scena (sfondo + lottatori; HUD escluso): attivo solo con ?zoom=1.2 ecc.
+    // Si riduce da solo quando i lottatori si allontanano, così restano entrambi inquadrati.
+    let _z = 1;
+    if (ZOOM_MAX > 1 && fighters.length === 2) {
+      const dist = Math.abs(fighters[1].x - fighters[0].x);
+      const target = Math.max(1, Math.min(ZOOM_MAX, (W * 0.9) / (dist + 240)));
+      sceneZoom += (target - sceneZoom) * Math.min(1, realDt * 5);
+      _z = sceneZoom;
+    }
+    if (_z > 1.001) {
+      const fx = (fighters[0].x + fighters[1].x) / 2 - cameraX;
+      const fy = GROUND_Y + 22;
+      ctx.save();
+      ctx.translate(fx, fy); ctx.scale(_z, _z); ctx.translate(-fx, -fy);
+    } else {
+      _z = 1;
+    }
     drawArena();
     if (fighters.length === 2) {
       drawFighter(fighters[0]);
       drawFighter(fighters[1]);
       drawProjectiles();
       drawParticlesAndPopups();
+      if (_z > 1) ctx.restore();
       if (koFlash > 0) {
         ctx.fillStyle = `rgba(255, 248, 200, ${koFlash * 0.65})`;
         ctx.fillRect(0, 0, W, H);
