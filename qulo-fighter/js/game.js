@@ -339,8 +339,10 @@
   let bannerText = '';
   let bannerSub = '';
   let cameraX = (STAGE_W - W) / 2;
-  // Zoom di prova: ?zoom=1.2 (max 1.6). Senza parametro la scena resta a 1x.
-  const ZOOM_MAX = Math.min(1.6, Math.max(1, parseFloat(new URLSearchParams(location.search).get('zoom')) || 1));
+  // Zoom della scena: 1.2x sui telefoni (scelto dopo prova sul dispositivo), 1x sul desktop.
+  // ?zoom=N (1..1.6) lo forza per le prove, ?zoom=1 lo disattiva.
+  const ZOOM_PARAM = parseFloat(new URLSearchParams(location.search).get('zoom'));
+  const TOUCH_ZOOM = 1.2;
   let sceneZoom = 1;
 
   // Game-feel: trauma shake, hit-stop, K.O. slow-mo & flash (real-time decoupled)
@@ -2088,12 +2090,13 @@
       const sh = trauma * trauma;
       ctx.translate(Math.sin(shakeClock * 1.7) * 14 * sh, Math.sin(shakeClock * 2.3) * 9 * sh);
     }
-    // Zoom di prova della scena (sfondo + lottatori; HUD escluso): attivo solo con ?zoom=1.2 ecc.
+    // Zoom della scena (sfondo + lottatori; HUD escluso).
     // Si riduce da solo quando i lottatori si allontanano, così restano entrambi inquadrati.
+    const zoomMax = Math.min(1.6, Math.max(1, ZOOM_PARAM || (isTouchDevice ? TOUCH_ZOOM : 1)));
     let _z = 1;
-    if (ZOOM_MAX > 1 && fighters.length === 2) {
+    if (zoomMax > 1 && fighters.length === 2) {
       const dist = Math.abs(fighters[1].x - fighters[0].x);
-      const target = Math.max(1, Math.min(ZOOM_MAX, (W * 0.9) / (dist + 240)));
+      const target = Math.max(1, Math.min(zoomMax, (W * 0.9) / (dist + 240)));
       sceneZoom += (target - sceneZoom) * Math.min(1, realDt * 5);
       _z = sceneZoom;
     }
