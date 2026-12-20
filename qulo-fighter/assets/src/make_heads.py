@@ -23,10 +23,31 @@ def is_bg_color(r: int, g: int, b: int, mode: str, border_rgb: tuple[int, int, i
         if g > 110 and g > r + 8 and b < 110:
             return True
         return False
+    if mode == "pastel_green":
+        # Sfondi verde salvia/menta (righe 2-3 Fauni) + palme/stadio in ombra; evita pelle calda (r > g+12)
+        if g >= r - 2 and g >= b + 4 and (g > 105 or (g > r + 4 and b > 60)):
+            return True
+        if g > r + 10 and g > b + 2:
+            return True
+        return False
     if mode == "red":
         if r > g + 32 and r > 105 and g < 95 and b < 130:
             return True
         if r > g + 25 and r > 85 and g < 70 and b < 95:
+            return True
+        return False
+    if mode == "pastel_red_strict":
+        # Come pastel_red ma per teste con pelle in ombra rossastra: lo sfondo rosa ha blu >= verde, la pelle no
+        if g > 150 and b < 115 and r > 180:
+            return False
+        return r > g + 22 and r > 100 and b >= g - 3
+    if mode == "pastel_red":
+        # Sfondi rosa/corallo/salmone (righe 2-4 Calonno) + skyline/stadio; evita pelle calda (g - b > 20) e oro aureola (g > 155, b < 110)
+        if g > 150 and b < 115 and r > 180:
+            return False  # oro dell'aureola
+        if r > g + 22 and r > 115 and (b >= g - 16):
+            return True
+        if r > g + 28 and r > 90 and g < 110 and b >= g - 12:
             return True
         return False
     # Fallback "auto": distanza colore dallo sfondo campionato sui bordi
@@ -35,16 +56,23 @@ def is_bg_color(r: int, g: int, b: int, mode: str, border_rgb: tuple[int, int, i
 
 
 def is_fringe_color(r: int, g: int, b: int, mode: str) -> bool:
-    if mode == "green":
-        return g > r + 4 and g > b + 4
-    if mode == "red":
-        return r > g + 14 and r > 75 and g < 85
+    if mode in ("green", "pastel_green"):
+        return g > r + 4 and g > b + 2
+    if mode == "pastel_red_strict":
+        return r > g + 18 and r > 90 and b >= g - 2
+    if mode in ("red", "pastel_red"):
+        if g > 150 and b < 115 and r > 180:
+            return False
+        return r > g + 14 and r > 75 and b >= g - 14
     return False
 
 
 def is_forced_cut(x: int, y: int, entry: dict) -> bool:
     neck_y = entry.get("neck_cut_y")
     if neck_y is not None and y >= neck_y:
+        return True
+    keep = entry.get("_keep_mask")
+    if keep is not None and keep[x, y] == 0:
         return True
     for rx0, ry0, rx1, ry1 in entry.get("exclude_rects", []):
         if rx0 <= x < rx1 and ry0 <= y < ry1:
@@ -78,6 +106,15 @@ def process_head(
     px = crop.load()
     bg_mode = entry.get("bg_mode", "auto")
 
+    # Poligono di contenimento opzionale (coordinate del crop): fuori = sfondo forzato.
+    # Serve dove lo sfondo ha elementi scuri attaccati alla testa (palme, palazzi, felpe).
+    entry = dict(entry)
+    if entry.get("keep_poly"):
+        from PIL import ImageDraw
+        km = Image.new("L", (w, h), 0)
+        ImageDraw.Draw(km).polygon([tuple(p) for p in entry["keep_poly"]], fill=255)
+        entry["_keep_mask"] = km.load()
+
     # Campiona colore medio del bordo superiore per eventuale bg_mode == "auto"
     top_samples = [px[x, 0][:3] for x in range(0, w, max(1, w // 12))]
     border_rgb = (
@@ -96,6 +133,12 @@ def process_head(
             if is_forced_cut(x, y, entry) or (is_border and is_bg_color(r, g, b, bg_mode, border_rgb)):
                 bg[y][x] = True
                 q.append((x, y))
+
+    # Semi interni opzionali (es. sfondo rosa dentro l'aureola di Padre Calonno)
+    for sx, sy in entry.get("seed_points", []):
+        if 0 <= sx < w and 0 <= sy < h and not bg[sy][sx]:
+            bg[sy][sx] = True
+            q.append((sx, sy))
 
     dirs = ((1, 0), (-1, 0), (0, 1), (0, -1))
     while q:
@@ -119,6 +162,32 @@ def process_head(
                     if is_fringe_color(r, g, b, bg_mode):
                         bg2[y][x] = True
     bg = bg2
+
+    # Rimuove eventuali isole/puntini isolati (bordi riquadro o frammenti di felpa)
+    vis = [[False] * w for _ in range(h)]
+    comps: list[list[tuple[int, int]]] = []
+    for y in range(h):
+        for x in range(w):
+            if not bg[y][x] and not vis[y][x]:
+                comp: list[tuple[int, int]] = []
+                cq: deque[tuple[int, int]] = deque([(x, y)])
+                vis[y][x] = True
+                while cq:
+                    cx, cy = cq.popleft()
+                    comp.append((cx, cy))
+                    for dx, dy in dirs:
+                        nx, ny = cx + dx, cy + dy
+                        if 0 <= nx < w and 0 <= ny < h and not bg[ny][nx] and not vis[ny][nx]:
+                            vis[ny][nx] = True
+                            cq.append((nx, ny))
+                comps.append(comp)
+    if comps:
+        max_len = max(len(c) for c in comps)
+        min_keep = int(entry.get("min_component_px", max_len))
+        for comp in comps:
+            if len(comp) < min_keep:
+                for cx, cy in comp:
+                    bg[cy][cx] = True
 
     neck_extend = int(entry.get("neck_extend_px", 20))
     pad = int(math.ceil(outline_r + aa_w)) + margin_px + 4
@@ -184,6 +253,79 @@ def process_head(
                     ng = int(og * (1.0 - blend) + ng * blend)
                     nb = int(ob * (1.0 - blend) + nb * blend)
                 bpx[xx + pad, yy + pad] = (nr, ng, nb, 255)
+
+    outline_r = float(entry.get("outline_radius", outline_r))
+    # Ripristino opzionale dell'arco superiore dell'aureola (coperto dalla scritta PADRE CALONNO nel poster)
+    halo = entry.get("halo_arc")
+    if halo:
+        from PIL import ImageDraw
+        hd = ImageDraw.Draw(base)
+        hx0, hy0, hx1, hy1 = [v + pad for v in halo["box"]]
+        # Disegna l'arco dorato dell'aureola inclinata tramite campioni lungo l'ellisse ruotata
+        cx_h = (hx0 + hx1) / 2.0
+        cy_h = (hy0 + hy1) / 2.0
+        rx_h = (hx1 - hx0) / 2.0
+        ry_h = (hy1 - hy0) / 2.0
+        ang_r = math.radians(float(halo.get("tilt_deg", -14)))
+        cos_a, sin_a = math.cos(ang_r), math.sin(ang_r)
+        a0 = float(halo.get("start_deg", 225))
+        a1 = float(halo.get("end_deg", 320))
+        thick = float(halo.get("width", 5.5))
+        pts = []
+        steps = 40
+        for i in range(steps + 1):
+            th = math.radians(a0 + (a1 - a0) * (i / steps))
+            ex = rx_h * math.cos(th)
+            ey = ry_h * math.sin(th)
+            px_h = cx_h + ex * cos_a - ey * sin_a
+            py_h = cy_h + ex * sin_a + ey * cos_a
+            pts.append((px_h, py_h))
+        hd.line(pts, fill=(242, 198, 52, 255), width=int(round(thick)), joint="curve")
+
+    # Mascherina medica chirurgica opzionale (es. SSTIGER) disegnata a 2x supersampling per tratto fumetto pulito
+    mask_cfg = entry.get("medical_mask")
+    if mask_cfg:
+        from PIL import ImageDraw
+        s = 2
+        overlay = Image.new("RGBA", (cw * s, ch * s), (0, 0, 0, 0))
+        md = ImageDraw.Draw(overlay)
+        def pt(x, y):
+            return ((x + pad) * s, (y + pad) * s)
+        # Elastico bianco che gira dietro l'orecchio sinistro
+        ear_top = pt(*mask_cfg["ear_top"])
+        ear_bot = pt(*mask_cfg["ear_bot"])
+        m_tl = pt(*mask_cfg["top_left"])
+        m_bl = pt(*mask_cfg["bot_left"])
+        # Contorno elastico + bianco interno
+        for col, w_l in [((17, 17, 17, 255), 7), ((242, 248, 255, 255), 3)]:
+            md.line([m_tl, ear_top], fill=col, width=w_l)
+            md.line([m_bl, ear_bot], fill=col, width=w_l)
+        # Sagoma mascherina chirurgica 3/4 (ponte nasale -> guance -> mento)
+        poly = [pt(*p) for p in mask_cfg["poly"]]
+        md.polygon(poly, fill=(134, 214, 248, 255))
+        # Ombreggiatura leggera opaca sul lato sinistro del viso (niente trasparenza sul sorriso sotto)
+        shade_poly = [pt(*p) for p in mask_cfg["shade_poly"]]
+        md.polygon(shade_poly, fill=(104, 190, 232, 255))
+        # Bordo superiore bianco morbido (ferretto nasale)
+        top_edge = [pt(*p) for p in mask_cfg["poly"][:3]]
+        md.line(top_edge, fill=(230, 248, 255, 235), width=6)
+        # 3 pieghe orizzontali da mascherina chirurgica
+        for pleat in mask_cfg.get("pleats", []):
+            ppts = [pt(*p) for p in pleat]
+            md.line(ppts, fill=(58, 145, 192, 220), width=3)
+        # Contorno fumetto #111 attorno alla mascherina
+        md.polygon(poly, outline=(17, 17, 17, 255), width=5)
+        overlay_ds = overlay.resize((cw, ch), Image.Resampling.LANCZOS)
+        base = Image.alpha_composite(base, overlay_ds)
+        bpx = base.load()
+
+    pre_scale = float(entry.get("pre_scale", 1.0))
+    if pre_scale != 1.0:
+        nw = max(1, int(round(cw * pre_scale)))
+        nh = max(1, int(round(ch * pre_scale)))
+        base = base.resize((nw, nh), Image.Resampling.LANCZOS)
+        cw, ch = nw, nh
+        bpx = base.load()
 
     # Campo distanza per contorno #111 con anti-alias morbido
     alpha_mask = [[bpx[x, y][3] > 128 for x in range(cw)] for y in range(ch)]
@@ -285,6 +427,20 @@ def main() -> None:
     print("Stime INIZIALI per ROSTER (da rifinire a occhio in gioco; per 3/4 partire da headAxisDeg=0):")
     for entry in cfg["heads"]:
         key = entry["key"]
+        custom_png = entry.get("custom_png")
+        if custom_png:
+            custom_path = src_dir / custom_png
+            im_c = Image.open(custom_path).convert("RGBA")
+            max_w = int(entry.get("max_width", 148))
+            if im_c.width > max_w:
+                nh = max(1, int(round(im_c.height * (max_w / im_c.width))))
+                im_c = im_c.resize((max_w, nh), Image.Resampling.LANCZOS)
+            import io
+            buf = io.BytesIO()
+            im_c.save(buf, format="PNG", optimize=True)
+            b64_map[key] = base64.b64encode(buf.getvalue()).decode("ascii")
+            print(f"  {key:12s} -> {im_c.width}x{im_c.height} (custom_png: {custom_png}, {len(buf.getvalue())//1024} KB)")
+            continue
         img, meta = process_head(locandina, entry, outline_r, aa_w, margin_px)
         out_png = out_dir / f"head_{key}_cut.png"
         img.save(out_png, format="PNG")
