@@ -82,6 +82,29 @@
       headAxisDeg: -14.5,
       chinU: 0.53,
       chinV: 0.779
+    }),
+    calonno_3: makeRosterEntry('calonno_3', 'calonno', {
+      name: 'MAC',
+      specialName: 'CAVALLINO',
+      projKind: 'cavallino',
+      projColor: '#f5b041',
+      projCore: '#fff0c2',
+      accessories: ['chain'],
+      headFacing: -1,
+      headAxisDeg: 0,
+      chinU: 0.57,
+      chinV: 0.771
+    }),
+    fauni_4: makeRosterEntry('fauni_4', 'fauni', {
+      name: 'SSTIGER',
+      specialName: 'VIRUS',
+      projKind: 'virus',
+      projColor: '#39e65c',
+      projCore: '#d9ff66',
+      headFacing: 1,
+      headAxisDeg: 0,
+      chinU: 0.41,
+      chinV: 0.715
     })
   };
   const ROSTER_KEYS = Object.keys(ROSTER);
@@ -92,14 +115,42 @@
 
   // --- WEB AUDIO 90s ARCADE SYNTH ---
   let audioCtx = null;
+  let audioUnlocked = false;
+  // iPhone/iPad (Safari 16.4+): l'audio web segue l'interruttore silenzioso.
+  // AUTO = 'ambient' (in silenzioso non suona), ON = 'playback' (suona sempre). Altrove solo ON/OFF.
+  const HAS_AUDIO_SESSION = !!(navigator.audioSession && 'type' in navigator.audioSession);
+  let audioForce = false;
+  function applyAudioSession() {
+    if (!HAS_AUDIO_SESSION) return;
+    try { navigator.audioSession.type = audioForce ? 'playback' : 'ambient'; } catch (_) {}
+  }
+  applyAudioSession();
   function ensureAudio() {
     if (!opts.audio) return null;
     if (!audioCtx) {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (AC) audioCtx = new AC();
     }
-    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+    // 'interrupted' su iOS dopo una chiamata o un cambio di app
+    if (audioCtx && (audioCtx.state === 'suspended' || audioCtx.state === 'interrupted')) {
+      audioCtx.resume().catch(() => {});
+    }
     return audioCtx;
+  }
+  // Sblocco per Safari: va fatto alla fine del gesto (dito che si stacca, clic, tasto),
+  // suonando un buffer muto la prima volta.
+  function unlockAudio() {
+    const ac = ensureAudio();
+    if (!ac) return;
+    if (!audioUnlocked) {
+      try {
+        const src = ac.createBufferSource();
+        src.buffer = ac.createBuffer(1, 1, 22050);
+        src.connect(ac.destination);
+        src.start(0);
+        audioUnlocked = true;
+      } catch (_) {}
+    }
   }
   function playSfx(type) {
     const ac = ensureAudio();
@@ -163,6 +214,90 @@
       g2.gain.exponentialRampToValueAtTime(0.001, now + 0.27);
       osc2.connect(g2); g2.connect(ac.destination);
       osc2.start(now); osc2.stop(now + 0.27);
+    } else if (type === 'special_virus') {
+      // Effetto bio-tossico / bolle virali arcade ("blub-bzz-sneeze!")
+      const osc = ac.createOscillator();
+      const lfo = ac.createOscillator();
+      const lfoGain = ac.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(240, now);
+      osc.frequency.exponentialRampToValueAtTime(760, now + 0.14);
+      osc.frequency.exponentialRampToValueAtTime(320, now + 0.30);
+
+      lfo.type = 'triangle';
+      lfo.frequency.setValueAtTime(26, now);
+      lfoGain.gain.setValueAtTime(110, now);
+      lfo.connect(lfoGain);
+      lfoGain.connect(osc.frequency);
+
+      g.gain.setValueAtTime(0.22, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+      osc.connect(g);
+      osc.start(now); lfo.start(now);
+      osc.stop(now + 0.32); lfo.stop(now + 0.32);
+
+      // Spruzzo aerosol breve
+      const buf = ac.createBuffer(1, Math.floor(ac.sampleRate * 0.16), ac.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / data.length);
+      const noise = ac.createBufferSource();
+      noise.buffer = buf;
+      const bp = ac.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(2600, now);
+      bp.Q.setValueAtTime(1.8, now);
+      const ng = ac.createGain();
+      ng.gain.setValueAtTime(0.14, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      noise.connect(bp); bp.connect(ng); ng.connect(ac.destination);
+      noise.start(now);
+    } else if (type === 'special_cavallino') {
+      // Nitrito arcade ("hiii-ih-ih-ih-uhhh!"): pitch sweep con vibrato rapido + formante nasale
+      const osc = ac.createOscillator();
+      const lfo = ac.createOscillator();
+      const lfoGain = ac.createGain();
+      const bp = ac.createBiquadFilter();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(620, now);
+      osc.frequency.exponentialRampToValueAtTime(1180, now + 0.08);
+      osc.frequency.exponentialRampToValueAtTime(920, now + 0.20);
+      osc.frequency.exponentialRampToValueAtTime(380, now + 0.42);
+
+      // Vibrato marcato da nitrito
+      lfo.type = 'sine';
+      lfo.frequency.setValueAtTime(17, now);
+      lfoGain.gain.setValueAtTime(95, now);
+      lfoGain.gain.exponentialRampToValueAtTime(28, now + 0.42);
+      lfo.connect(lfoGain);
+      lfoGain.connect(osc.frequency);
+
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1450, now);
+      bp.frequency.exponentialRampToValueAtTime(750, now + 0.42);
+      bp.Q.setValueAtTime(2.6, now);
+
+      g.gain.setValueAtTime(0.01, now);
+      g.gain.linearRampToValueAtTime(0.24, now + 0.04);
+      g.gain.setValueAtTime(0.22, now + 0.24);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.44);
+      osc.connect(bp); bp.connect(g);
+      osc.start(now); lfo.start(now);
+      osc.stop(now + 0.44); lfo.stop(now + 0.44);
+
+      // Breve sbuffo d'aria
+      const buf = ac.createBuffer(1, Math.floor(ac.sampleRate * 0.14), ac.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / data.length);
+      const noise = ac.createBufferSource();
+      noise.buffer = buf;
+      const nhp = ac.createBiquadFilter();
+      nhp.type = 'bandpass';
+      nhp.frequency.setValueAtTime(1800, now);
+      const ng = ac.createGain();
+      ng.gain.setValueAtTime(0.09, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+      noise.connect(nhp); nhp.connect(ng); ng.connect(ac.destination);
+      noise.start(now);
     } else if (type === 'special_blatta') {
       // Flying cockroach wing-buzz + rapid skittering flutter ("bzzzz-tzz!")
       const osc = ac.createOscillator();
@@ -341,7 +476,8 @@
     }
   }
   // Primo tocco/tasto: i browser permettono l'audio solo dopo un gesto dell'utente.
-  ['pointerdown', 'keydown'].forEach(ev => window.addEventListener(ev, () => {
+  ['pointerup', 'touchend', 'click', 'keydown'].forEach(ev => window.addEventListener(ev, () => {
+    unlockAudio();
     if (mode === 'menu') startMenuMusic();
   }, true));
   document.addEventListener('visibilitychange', () => {
@@ -1619,6 +1755,145 @@
     ctx.fill();
   }
 
+  function drawCavallinoProjectile() {
+    // Leggero alone dorato per leggibilità sullo sfondo
+    const grad = ctx.createRadialGradient(0, 0, 4, 0, 0, 30);
+    grad.addColorStop(0, 'rgba(255, 240, 180, 0.50)');
+    grad.addColorStop(1, 'rgba(245, 176, 65, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath(); ctx.arc(0, 0, 30, 0, Math.PI * 2); ctx.fill();
+
+    const gallop = Math.sin(gameTime * 34);
+    const gallop2 = Math.cos(gameTime * 34);
+
+    // Coda svolazzante
+    ctx.strokeStyle = '#241005';
+    ctx.lineWidth = 4.5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-15, -2);
+    ctx.quadraticCurveTo(-24, -6 + gallop * 4, -28, 3 + gallop * 3);
+    ctx.stroke();
+
+    // 4 zampette al galoppo (con zoccoli scuri)
+    const drawHoofLeg = (x0, y0, x1, y1) => {
+      ctx.strokeStyle = '#111';
+      ctx.lineWidth = 6.5;
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+      ctx.strokeStyle = '#7a3b12';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+      ctx.fillStyle = '#1a120c';
+      ctx.beginPath(); ctx.arc(x1, y1, 2.5, 0, Math.PI * 2); ctx.fill();
+    };
+    drawHoofLeg(-10, 5, -16 - gallop * 5, 15 + gallop2 * 2);
+    drawHoofLeg(-6,  5, -10 + gallop * 5, 16 - gallop2 * 2);
+    drawHoofLeg(7,   5, 13 + gallop * 6,  14 - gallop2 * 3);
+    drawHoofLeg(11,  5, 18 - gallop * 4,  15 + gallop2 * 2);
+
+    // Corpo del cavallino
+    ctx.fillStyle = '#9b4f1b';
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.ellipse(-1, 1, 15, 8.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Collo + testa protesi in avanti
+    ctx.fillStyle = '#9b4f1b';
+    ctx.beginPath();
+    ctx.moveTo(8, -2);
+    ctx.lineTo(15, -14);
+    ctx.lineTo(25, -10);
+    ctx.lineTo(23, -3);
+    ctx.lineTo(14, 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Orecchio appuntito
+    ctx.beginPath();
+    ctx.moveTo(14, -14);
+    ctx.lineTo(17, -21);
+    ctx.lineTo(20, -13);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Criniera scura
+    ctx.strokeStyle = '#241005';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(13, -15);
+    ctx.quadraticCurveTo(8, -9, 6, -3);
+    ctx.stroke();
+
+    // Macchia bianca sul muso + occhio
+    ctx.fillStyle = '#fff5e4';
+    ctx.beginPath();
+    ctx.ellipse(23, -7, 2.6, 2.2, 0.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#111';
+    ctx.beginPath();
+    ctx.arc(18.5, -11, 1.7, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function drawVirusProjectile() {
+    // Alone radioattivo verde lime
+    const grad = ctx.createRadialGradient(0, 0, 4, 0, 0, 29);
+    grad.addColorStop(0, 'rgba(217, 255, 102, 0.58)');
+    grad.addColorStop(0.55, 'rgba(57, 230, 92, 0.35)');
+    grad.addColorStop(1, 'rgba(57, 230, 92, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath(); ctx.arc(0, 0, 29, 0, Math.PI * 2); ctx.fill();
+
+    // 8 punte a ventosa (stile coronavirus cartoon)
+    const spikes = 8;
+    for (let i = 0; i < spikes; i++) {
+      const a = (i * Math.PI * 2) / spikes;
+      const x1 = Math.cos(a) * 11, y1 = Math.sin(a) * 11;
+      const x2 = Math.cos(a) * 19, y2 = Math.sin(a) * 19;
+      ctx.strokeStyle = '#111';
+      ctx.lineWidth = 6;
+      ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+      ctx.strokeStyle = '#25b844';
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+      // Puntale a pallina
+      ctx.fillStyle = '#c8ff47';
+      ctx.strokeStyle = '#111';
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(x2, y2, 3.6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    }
+
+    // Nucleo sferico verde tossico
+    ctx.fillStyle = '#2ecc51';
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.arc(0, 0, 12.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Macchioline bio + occhi cattivi
+    ctx.fillStyle = '#198233';
+    ctx.beginPath();
+    ctx.arc(-4, 5, 3, 0, Math.PI * 2);
+    ctx.arc(5, -5, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#fff9a6';
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(-4, -1.5, 2.8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(4, -1.5, 2.8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#111';
+    ctx.beginPath(); ctx.arc(-3.5, -1.5, 1.2, 0, Math.PI * 2); ctx.arc(4.5, -1.5, 1.2, 0, Math.PI * 2); ctx.fill();
+  }
+
   function drawProjectiles() {
     for (const p of projectiles) {
       const sx = p.x - cameraX;
@@ -1628,6 +1903,15 @@
       if (p.kind === 'banana') {
         ctx.rotate(gameTime * 15 * dir);
         drawBananaProjectile();
+      } else if (p.kind === 'cavallino') {
+        ctx.translate(0, Math.sin(gameTime * 28) * 3);
+        ctx.scale(dir, 1);
+        drawCavallinoProjectile();
+      } else if (p.kind === 'virus') {
+        const pulse = 1 + Math.sin(gameTime * 24) * 0.08;
+        ctx.scale(pulse, pulse);
+        ctx.rotate(gameTime * 7 * dir);
+        drawVirusProjectile();
       } else {
         ctx.scale(dir, 1);
         ctx.rotate(Math.sin(gameTime * 42) * 0.09);
@@ -2825,8 +3109,12 @@
 
   // Sync audio/CRT toggle helpers (shared between desktop #topbar and mobile #pause-overlay)
   function syncAudioUI() {
-    if (!opts.audio) stopMenuMusic(); else startMenuMusic();
-    const txt = opts.audio ? 'AUDIO ON' : 'AUDIO OFF';
+    applyAudioSession();
+    if (!opts.audio) stopMenuMusic(); else { unlockAudio(); startMenuMusic(); }
+    refreshAudioLabels();
+  }
+  function refreshAudioLabels() {
+    const txt = !opts.audio ? 'AUDIO OFF' : (HAS_AUDIO_SESSION && !audioForce) ? 'AUDIO AUTO' : 'AUDIO ON';
     ['btn-audio', 'pm-audio'].forEach(id => {
       const el = document.getElementById(id);
       if (el) { el.textContent = txt; el.classList.toggle('active', opts.audio); }
@@ -2842,7 +3130,16 @@
   }
 
   // Topbar toggles (desktop + menu)
-  document.getElementById('btn-audio').onclick = () => { opts.audio = !opts.audio; syncAudioUI(); };
+  // iPhone: AUTO (segue il silenzioso) -> ON (suona sempre) -> OFF -> AUTO. Altrove: ON <-> OFF.
+  function cycleAudio() {
+    if (!HAS_AUDIO_SESSION) { opts.audio = !opts.audio; }
+    else if (opts.audio && !audioForce) { audioForce = true; }
+    else if (opts.audio) { opts.audio = false; audioForce = false; }
+    else { opts.audio = true; }
+    syncAudioUI();
+  }
+  document.getElementById('btn-audio').onclick = cycleAudio;
+  refreshAudioLabels(); // su iPhone l'etichetta iniziale è AUDIO AUTO
   document.getElementById('btn-crt').onclick = () => { opts.crt = !opts.crt; syncCrtUI(); };
   document.getElementById('btn-fullscreen').onclick = toggleFullscreen;
 
@@ -2857,7 +3154,7 @@
     pauseOverlayEl.classList.add('hidden');
     syncMobileLayout();
   };
-  document.getElementById('pm-audio').onclick = () => { opts.audio = !opts.audio; syncAudioUI(); };
+  document.getElementById('pm-audio').onclick = cycleAudio;
   document.getElementById('pm-crt').onclick = () => { opts.crt = !opts.crt; syncCrtUI(); };
   document.getElementById('pm-fullscreen').onclick = toggleFullscreen;
   document.getElementById('pm-menu').onclick = backToMenu;
