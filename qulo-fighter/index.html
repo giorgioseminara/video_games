@@ -2,7 +2,13 @@
 <html lang="it">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0c0b14" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Qulo Fighter" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="assets/icon-180.png" />
   <title>QULO FIGHTER — Piazzale Qulo</title>
   <style>
     :root {
@@ -13,23 +19,35 @@
       --green: #2ecc51;
       --text: #f5f5f7;
     }
-    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
     html, body {
-      margin: 0; padding: 0; width: 100%; height: 100%;
+      margin: 0; padding: 0; width: 100%; height: 100dvh;
       background: var(--bg); color: var(--text);
       font-family: 'Impact', 'Arial Black', system-ui, sans-serif;
       overflow: hidden;
+      touch-action: none;
+      overscroll-behavior: none;
       display: flex; flex-direction: column; align-items: center; justify-content: center;
+    }
+    body.is-touch {
+      padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
     }
     #shell {
       position: relative;
-      width: min(100vw, 177.78vh);
+      width: min(100vw, 177.78dvh);
       max-width: 1120px;
       aspect-ratio: 16 / 9;
       background: #000;
       border: 3px solid #2b2845;
       box-shadow: 0 12px 48px rgba(0,0,0,0.85);
       overflow: hidden;
+      touch-action: none;
+      overscroll-behavior: none;
+    }
+    body.is-touch #shell {
+      max-width: none;
+      border: 0;
+      box-shadow: none;
     }
     canvas#game {
       display: block;
@@ -224,32 +242,169 @@
     .rc-tag.t1 { left: 4px; background: #5ef27c; }
     .rc-tag.t2 { right: 4px; background: #ff6b78; color: #fff; }
 
-    /* Touch Controls */
+    /* Touch Controls (external side-band layout on mobile landscape; overlay fallback on desktop if toggled) */
     #touch-ui {
-      position: absolute; inset: 0; pointer-events: none; z-index: 15;
+      position: fixed; inset: 0; pointer-events: none; z-index: 25;
       display: none;
-    }
-    #touch-ui.visible { display: block; }
-    .touch-pad {
-      position: absolute; bottom: 12px; left: 12px; pointer-events: auto;
-      display: grid; grid-template-columns: repeat(3, 46px); grid-template-rows: repeat(2, 46px); gap: 4px;
-    }
-    .touch-acts {
-      position: absolute; bottom: 12px; right: 12px; pointer-events: auto;
-      display: flex; gap: 8px; align-items: flex-end;
-    }
-    .tbtn {
-      width: 46px; height: 46px; border-radius: 50%;
-      background: rgba(255,255,255,0.16); border: 2px solid rgba(255,255,255,0.45);
-      color: #fff; font-weight: 900; font-size: 14px;
-      display: flex; align-items: center; justify-content: center;
       touch-action: none;
     }
-    .tbtn.act { width: 54px; height: 54px; font-size: 13px; }
-    .tbtn.punch { background: rgba(46,204,81,0.38); }
-    .tbtn.kick  { background: rgba(243,156,18,0.38); }
-    .tbtn.spec  { background: rgba(217,38,56,0.48); border-color: var(--gold); }
-    .tbtn:active { background: rgba(255,204,0,0.55); transform: scale(0.94); }
+    #touch-ui.visible { display: block; }
+    .touch-band-left {
+      position: fixed;
+      left: max(4px, env(safe-area-inset-left, 0px));
+      bottom: max(14px, env(safe-area-inset-bottom, 0px));
+      width: 116px; height: 116px;
+      pointer-events: auto;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .dpad-zone {
+      position: relative;
+      width: 114px; height: 114px; border-radius: 50%;
+      background: radial-gradient(circle, rgba(255,255,255,0.12) 0%, rgba(16,14,28,0.72) 100%);
+      border: 2px solid rgba(255,255,255,0.38);
+      touch-action: none;
+    }
+    .dpad-arm {
+      position: absolute; background: rgba(255,255,255,0.14);
+      border-radius: 5px; pointer-events: none; transition: background 0.06s;
+    }
+    .dpad-arm.up    { top: 8px; left: 50%; width: 30px; height: 34px; transform: translateX(-50%); }
+    .dpad-arm.down  { bottom: 8px; left: 50%; width: 30px; height: 34px; transform: translateX(-50%); }
+    .dpad-arm.left  { left: 8px; top: 50%; width: 34px; height: 30px; transform: translateY(-50%); }
+    .dpad-arm.right { right: 8px; top: 50%; width: 34px; height: 30px; transform: translateY(-50%); }
+    .dpad-arm.lit { background: rgba(255, 204, 0, 0.72); }
+    .dpad-nub {
+      position: absolute; left: 50%; top: 50%;
+      width: 34px; height: 34px; margin: -17px 0 0 -17px;
+      border-radius: 50%;
+      background: rgba(255, 204, 0, 0.42);
+      border: 2px solid rgba(255,255,255,0.75);
+      pointer-events: none;
+      transform: translate(0px, 0px);
+    }
+
+    .touch-band-right {
+      position: fixed;
+      right: max(4px, env(safe-area-inset-right, 0px));
+      bottom: max(12px, env(safe-area-inset-bottom, 0px));
+      width: 116px; height: 158px;
+      pointer-events: auto;
+    }
+    .tbtn {
+      position: absolute;
+      width: 56px; height: 56px; border-radius: 50%;
+      border: 2px solid rgba(255,255,255,0.55);
+      color: #fff; font-family: 'Impact', 'Arial Black', sans-serif;
+      font-weight: 900; font-size: 14px; letter-spacing: 0.6px;
+      display: flex; align-items: center; justify-content: center;
+      touch-action: none;
+      box-shadow: 0 3px 10px rgba(0,0,0,0.5);
+    }
+    /* Ergonomic right-thumb arc inside the right side band */
+    .tbtn.punch { left: 2px;  bottom: 4px;   background: rgba(46,204,81,0.48); }
+    .tbtn.kick  { right: 2px; bottom: 52px;  background: rgba(243,156,18,0.50); }
+    .tbtn.spec  { left: 10px; top: 2px;      background: rgba(217,38,56,0.58); border-color: var(--gold); }
+    .tbtn.pressed, .tbtn:active { background: rgba(255,204,0,0.78); color: #111; transform: scale(0.93); }
+
+    /* Mobile Pause button & overlay (only on touch during active match; desktop keeps #topbar) */
+    #btn-mobile-pause {
+      display: none;
+      position: absolute; top: 15.8%; left: 50%; transform: translateX(-50%); z-index: 18;
+      min-width: 38px; height: 26px; padding: 0 10px;
+      border-radius: 6px; border: 1.5px solid rgba(255,204,0,0.75);
+      background: rgba(12,11,20,0.82); color: var(--gold);
+      font-family: system-ui, sans-serif; font-size: 12px; font-weight: 900; letter-spacing: 2px;
+      cursor: pointer; touch-action: none;
+    }
+    body.is-touch #shell.in-match #topbar { display: none; }
+    body.is-touch #shell.in-match #btn-mobile-pause { display: flex; align-items: center; justify-content: center; }
+    body.is-touch #play-2p { display: none; }
+    body.is-touch .controls-box { display: none; }
+
+    .pause-card {
+      background: rgba(16, 14, 30, 0.96); border: 2px solid var(--gold);
+      border-radius: 10px; padding: 14px 18px; width: min(92%, 340px);
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .pause-card h2 {
+      margin: 0 0 4px; color: var(--gold); font-size: 22px; letter-spacing: 2px;
+    }
+    .pause-btn {
+      min-height: 44px; width: 100%;
+      font-family: 'Impact', 'Arial Black', sans-serif; font-size: 16px; letter-spacing: 1.2px;
+      border: 2px solid rgba(255,255,255,0.45); border-radius: 6px;
+      background: rgba(34, 30, 56, 0.95); color: #fff; cursor: pointer;
+    }
+    .pause-btn.primary { background: linear-gradient(180deg, #2ecc51, #198233); border-color: #fff; }
+    .pause-btn.danger  { background: linear-gradient(180deg, #d92638, #8c1220); }
+    .pause-btn.active  { border-color: var(--gold); color: var(--gold); }
+
+    /* Portrait rotation lock overlay (touch devices in portrait) */
+    #portrait-overlay {
+      position: fixed; inset: 0; z-index: 100;
+      display: none; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
+      background: radial-gradient(circle at center, #1b1730 0%, #090811 100%);
+      padding: 28px; text-align: center;
+    }
+    #portrait-overlay.visible { display: flex; }
+    .rotate-icon {
+      width: 68px; height: 68px; border: 3px solid var(--gold); border-radius: 12px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 34px; color: var(--gold);
+      animation: tiltPhone 1.8s ease-in-out infinite;
+    }
+    @keyframes tiltPhone {
+      0%, 20% { transform: rotate(0deg); }
+      55%, 80% { transform: rotate(-90deg); }
+      100% { transform: rotate(0deg); }
+    }
+    .rotate-title { font-size: 28px; color: var(--gold); letter-spacing: 1.5px; margin: 0; }
+    .rotate-sub { font-family: system-ui, sans-serif; font-size: 14px; color: #ccc; max-width: 280px; margin: 0; }
+
+    /* iOS Add-to-Home-Screen hint & iframe fullscreen link */
+    .hint-bar {
+      display: flex; align-items: center; gap: 8px;
+      background: rgba(255, 204, 0, 0.14); border: 1px solid rgba(255, 204, 0, 0.55);
+      border-radius: 6px; padding: 5px 10px; margin-top: 8px; max-width: 94%;
+      font-family: system-ui, sans-serif; font-size: 11px; color: #ffe88a;
+    }
+    .hint-bar.hidden { display: none; }
+    .hint-close {
+      background: transparent; border: 0; color: #fff; font-weight: 900;
+      font-size: 14px; cursor: pointer; padding: 0 4px;
+    }
+    #btn-open-fullscreen-tab { text-decoration: none; display: inline-flex; align-items: center; }
+    #btn-open-fullscreen-tab.hidden { display: none; }
+
+    /* Compact responsive overlays for short landscape phones (e.g. 640x360, 780x340, 844x390) */
+    @media (max-height: 460px) {
+      .overlay { padding: 8px 12px; justify-content: safe center; overflow-y: auto; }
+      .logo-sub { font-size: clamp(9px, 2.6dvh, 11px); letter-spacing: 2px; margin-bottom: 2px; }
+      .logo-title { font-size: clamp(22px, 11dvh, 42px); }
+      .logo-edition { font-size: clamp(10px, 3dvh, 13px); margin: 3px 0 10px; }
+      .menu-grid { gap: 8px; margin-bottom: 8px; }
+      .arcade-btn { font-size: clamp(13px, 4.2dvh, 17px); padding: 7px 14px; }
+      .btn-sec { font-size: clamp(11px, 3.6dvh, 14px); padding: 6px 12px; }
+      .select-wrap { gap: 6px; }
+      .select-vs { gap: 8px; }
+      .fighter-preview { padding: 5px 8px; gap: 7px; }
+      .fp-thumb { width: 42px; height: 42px; }
+      .fp-name { font-size: clamp(13px, 4.2dvh, 18px); }
+      .fp-spec { font-size: 10px; }
+      .vs-badge { font-size: 20px; }
+      .roster-grid { padding: 5px; gap: 8px; }
+      .roster-card { width: 88px; padding: 4px; gap: 2px; }
+      .roster-card img { width: 48px; height: 48px; }
+      .roster-card .rc-name { font-size: 11px; }
+      .lobby-card { padding: 10px 14px; width: min(94%, 440px); }
+      .lobby-card h2 { font-size: 18px; margin-bottom: 6px; }
+      .lobby-row { margin: 6px 0; }
+      .room-code { font-size: 24px; padding: 4px 10px; margin: 6px 0; }
+      .code-input { font-size: 16px; padding: 5px; width: 110px; }
+      .status-line { font-size: 11px; min-height: 16px; margin-top: 4px; }
+      .pause-card { padding: 10px 14px; gap: 6px; }
+      .pause-card h2 { font-size: 18px; }
+    }
   </style>
 </head>
 <body>
@@ -262,7 +417,10 @@
       <button id="btn-crt" class="mini-btn active">CRT ON</button>
       <button id="btn-shake" class="mini-btn active">SHAKE ON</button>
       <button id="btn-touch" class="mini-btn">TOUCH</button>
+      <button id="btn-fullscreen" class="mini-btn" style="display:none;">SCHERMO INTERO</button>
     </div>
+
+    <button id="btn-mobile-pause" type="button" aria-label="Pausa">II</button>
 
     <!-- MAIN MENU -->
     <div id="menu-overlay" class="overlay">
@@ -274,6 +432,12 @@
         <button id="play-cpu" class="arcade-btn btn-cpu">1P VS CPU</button>
         <button id="play-2p" class="arcade-btn btn-2p">2P LOCALE</button>
         <button id="play-net" class="arcade-btn btn-net">ONLINE 1 VS 1</button>
+        <a id="btn-open-fullscreen-tab" class="arcade-btn btn-2p hidden" target="_blank" rel="noopener">APRI A TUTTO SCHERMO</a>
+      </div>
+
+      <div id="ios-a2hs-hint" class="hint-bar hidden">
+        <span>Per lo schermo intero: Condividi → Aggiungi a schermata Home</span>
+        <button id="ios-hint-close" class="hint-close" type="button" aria-label="Chiudi">✕</button>
       </div>
 
       <div class="controls-box">
@@ -363,22 +527,42 @@
       </div>
     </div>
 
-    <!-- MOBILE TOUCH CONTROLS -->
-    <div id="touch-ui">
-      <div class="touch-pad">
-        <div></div>
-        <button class="tbtn" data-act="up">▲</button>
-        <div></div>
-        <button class="tbtn" data-act="left">◀</button>
-        <button class="tbtn" data-act="down">▼</button>
-        <button class="tbtn" data-act="right">▶</button>
-      </div>
-      <div class="touch-acts">
-        <button class="tbtn act punch" data-act="punch">PUG</button>
-        <button class="tbtn act kick" data-act="kick">CAL</button>
-        <button class="tbtn act spec" data-act="special">SPEC</button>
+    <!-- MOBILE PAUSE OVERLAY -->
+    <div id="pause-overlay" class="overlay hidden">
+      <div class="pause-card">
+        <h2>PAUSA</h2>
+        <button id="pm-resume" class="pause-btn primary" type="button">RIPRENDI</button>
+        <button id="pm-audio" class="pause-btn active" type="button">AUDIO ON</button>
+        <button id="pm-crt" class="pause-btn active" type="button">CRT ON</button>
+        <button id="pm-fullscreen" class="pause-btn" type="button" style="display:none;">SCHERMO INTERO</button>
+        <button id="pm-menu" class="pause-btn danger" type="button">TORNA AL MENU</button>
       </div>
     </div>
+  </div>
+
+  <!-- MOBILE TOUCH CONTROLS (fuori da #shell, nelle bande laterali in orizzontale) -->
+  <div id="touch-ui">
+    <div class="touch-band-left">
+      <div id="dpad" class="dpad-zone" aria-label="Croce direzionale">
+        <div class="dpad-arm up" data-dir="up"></div>
+        <div class="dpad-arm down" data-dir="down"></div>
+        <div class="dpad-arm left" data-dir="left"></div>
+        <div class="dpad-arm right" data-dir="right"></div>
+        <div id="dpad-nub" class="dpad-nub"></div>
+      </div>
+    </div>
+    <div class="touch-band-right">
+      <button class="tbtn punch" data-act="punch" type="button">PUG</button>
+      <button class="tbtn kick" data-act="kick" type="button">CAL</button>
+      <button class="tbtn spec" data-act="special" type="button">SPEC</button>
+    </div>
+  </div>
+
+  <!-- PORTRAIT ROTATION OVERLAY (solo touch in verticale) -->
+  <div id="portrait-overlay" aria-live="polite">
+    <div class="rotate-icon">📱</div>
+    <h2 class="rotate-title">RUOTA IL TELEFONO</h2>
+    <p class="rotate-sub">Qulo Fighter si gioca in orizzontale a tutto schermo.</p>
   </div>
 
   <!-- PeerJS per multiplayer online P2P -->
@@ -386,6 +570,6 @@
   <script src="js/heads.js?v=6"></script>
   <script src="js/arena.js"></script>
   <script src="js/net-config.js?v=1"></script>
-  <script src="js/game.js?v=19"></script>
+  <script src="js/game.js?v=22"></script>
 </body>
 </html>

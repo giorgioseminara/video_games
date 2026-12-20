@@ -327,6 +327,10 @@
   let pendingMode = 'cpu';
   let selectedRoster = DEFAULT_ROSTER.slice();
   let activeSelectSlot = 0; // 0 = P1, 1 = P2/CPU
+  let pausedByPortrait = false;
+  let pausedByMenu = false;
+  let wasPausedByPortrait = false;
+  const isNetMode = () => mode === 'net-host' || mode === 'net-guest';
   let gameTime = 0;
   let roundNum = 1;
   let roundTimer = 99;
@@ -380,6 +384,9 @@
 
   function resetMatch(newMode) {
     mode = newMode;
+    pausedByMenu = false;
+    wasPausedByPortrait = false;
+    document.getElementById('pause-overlay').classList.add('hidden');
     document.getElementById('shell').classList.add('in-match');
     roundNum = 1;
     fighters = [
@@ -387,6 +394,7 @@
       createFighter(1, selectedRoster[1], STAGE_W / 2 + 190, -1)
     ];
     startRound();
+    syncMobileLayout();
   }
 
   function startRound() {
@@ -2045,8 +2053,9 @@
       if (effects[i].life <= 0) effects.splice(i, 1);
     }
 
+    const isPaused = !isNetMode() && (pausedByPortrait || pausedByMenu);
     const inHitStop = now < hitStopUntil;
-    if (!inHitStop && mode !== 'menu' && mode !== 'net-guest') {
+    if (!isPaused && !inHitStop && mode !== 'menu' && mode !== 'net-guest') {
       const simScale = koSlowMo > 0 ? 0.32 : 1;
       accum += realDt * simScale;
       while (accum >= FIXED_DT) {
@@ -2233,7 +2242,10 @@
           createFighter(1, DEFAULT_ROSTER[1], STAGE_W / 2 + 190, -1)
         ];
         mode = 'net-guest';
+        pausedByMenu = false;
+        document.getElementById('pause-overlay').classList.add('hidden');
         document.getElementById('shell').classList.add('in-match'); // barra opzioni in basso come sull'host
+        syncMobileLayout();
       });
       conn.on('data', (msg) => {
         if (msg && msg.t === 'st') applyGuestSnapshot(msg);
@@ -2250,11 +2262,21 @@
     });
   }
 
+  function sendGuestNeutralInput() {
+    if (mode === 'net-guest' && conn && conn.open) {
+      conn.send({ t: 'in', m: 0 });
+    }
+  }
+
   function sendGuestInput() {
     if (!conn || !conn.open) return;
     const now = performance.now();
     if (now - lastNetSend < 16) return;
     lastNetSend = now;
+    if (pausedByPortrait || pausedByMenu) {
+      conn.send({ t: 'in', m: 0 });
+      return;
+    }
     const inp = readLocalInput(0, true);
     conn.send({ t: 'in', m: packInput(inp) });
   }
@@ -2316,7 +2338,13 @@
       }
     }
     if (roundPhase === 'over' && prevPhase !== 'over') showEndScreen();
-    if (roundPhase !== 'over') document.getElementById('end-overlay').classList.add('hidden');
+    if (roundPhase !== 'over') {
+      const endOv = document.getElementById('end-overlay');
+      if (!endOv.classList.contains('hidden')) {
+        endOv.classList.add('hidden');
+        syncMobileLayout();
+      }
+    }
   }
 
   // --- UI WIRING ---
@@ -2329,7 +2357,10 @@
     // (sul guest avvierebbe una partita locale mentre la connessione è ancora aperta).
     const isNet = mode === 'net-host' || mode === 'net-guest';
     document.getElementById('btn-end-select').style.display = isNet ? 'none' : '';
+    pausedByMenu = false;
+    document.getElementById('pause-overlay').classList.add('hidden');
     document.getElementById('end-overlay').classList.remove('hidden');
+    syncMobileLayout();
   }
 
   // --- CHARACTER SELECT SCREEN ---
@@ -2411,6 +2442,8 @@
   function openCharacterSelect(targetMode) {
     pendingMode = targetMode;
     activeSelectSlot = 0;
+    pausedByMenu = false;
+    document.getElementById('pause-overlay').classList.add('hidden');
     document.getElementById('shell').classList.remove('in-match');
     document.getElementById('menu-overlay').classList.add('hidden');
     document.getElementById('end-overlay').classList.add('hidden');
@@ -2419,11 +2452,15 @@
       (targetMode === 'cpu' ? '1P VS CPU' : '2P LOCALE') + ' • PIAZZALE QULO';
     renderSelectUI();
     document.getElementById('select-overlay').classList.remove('hidden');
+    syncMobileLayout();
   }
 
   function backToMenu() {
     closeNet();
     mode = 'menu';
+    pausedByMenu = false;
+    wasPausedByPortrait = false;
+    document.getElementById('pause-overlay').classList.add('hidden');
     document.getElementById('shell').classList.remove('in-match');
     document.getElementById('select-overlay').classList.add('hidden');
     document.getElementById('lobby-overlay').classList.add('hidden');
@@ -2432,10 +2469,12 @@
     document.getElementById('lobby-choice').classList.remove('hidden');
     document.getElementById('lobby-waiting').classList.add('hidden');
     setNetStatus('');
+    syncMobileLayout();
   }
 
   document.getElementById('play-cpu').onclick = () => {
     ensureAudio();
+    if (isTouchDevice) tryEnterFullscreenAndLandscape();
     openCharacterSelect('cpu');
   };
   document.getElementById('play-2p').onclick = () => {
@@ -2462,8 +2501,10 @@
   };
   document.getElementById('play-net').onclick = () => {
     ensureAudio();
+    if (isTouchDevice) tryEnterFullscreenAndLandscape();
     document.getElementById('menu-overlay').classList.add('hidden');
     document.getElementById('lobby-overlay').classList.remove('hidden');
+    syncMobileLayout();
   };
   document.getElementById('net-host').onclick = startHost;
   document.getElementById('net-join').onclick = () => joinRoom(document.getElementById('net-code-in').value);
@@ -2474,6 +2515,7 @@
     document.getElementById('end-overlay').classList.add('hidden');
     if (mode === 'net-guest' && conn && conn.open) {
       conn.send({ t: 'rematch' });
+      syncMobileLayout();
     } else {
       resetMatch(mode);
     }
@@ -2486,18 +2528,185 @@
       .catch(() => setNetStatus('Link: ' + url));
   };
 
-  // Topbar toggles
-  document.getElementById('btn-audio').onclick = (e) => {
-    opts.audio = !opts.audio;
-    e.target.textContent = opts.audio ? 'AUDIO ON' : 'AUDIO OFF';
-    e.target.classList.toggle('active', opts.audio);
+  // --- MOBILE DETECTION, FULLSCREEN, ORIENTATION & TOUCH CONTROLS ---
+  const _touchParam = new URLSearchParams(location.search).get('touch') === '1';
+  const isTouchDevice = _touchParam ||
+    (window.matchMedia && window.matchMedia('(pointer: coarse)').matches &&
+     !window.matchMedia('(any-pointer: fine)').matches);
+  document.body.classList.toggle('is-touch', isTouchDevice);
+
+  const shellEl = document.getElementById('shell');
+  const touchUiEl = document.getElementById('touch-ui');
+  const portraitOverlayEl = document.getElementById('portrait-overlay');
+  const pauseOverlayEl = document.getElementById('pause-overlay');
+  const portraitMQ = window.matchMedia('(orientation: portrait)');
+
+  function resetTouchInput() {
+    for (const k in touchState) touchState[k] = false;
+    updateDpadVisuals(0, 0);
+    document.querySelectorAll('.tbtn.pressed').forEach(el => el.classList.remove('pressed'));
+  }
+
+  function vibrateShort() {
+    try { if (navigator.vibrate) navigator.vibrate(10); } catch (_) {}
+  }
+
+  async function tryEnterFullscreenAndLandscape() {
+    try {
+      if (document.fullscreenEnabled && !document.fullscreenElement) {
+        await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+      }
+    } catch (_) {}
+    try {
+      if (screen.orientation && screen.orientation.lock) {
+        await screen.orientation.lock('landscape');
+      }
+    } catch (_) {}
+  }
+
+  function toggleFullscreen() {
+    try {
+      if (!document.fullscreenEnabled) return;
+      if (document.fullscreenElement) {
+        document.exitFullscreen().catch(() => {});
+      } else {
+        tryEnterFullscreenAndLandscape();
+      }
+    } catch (_) {}
+  }
+
+  function syncFullscreenLabels() {
+    const active = !!document.fullscreenElement;
+    const txt = active ? 'ESCI SCHERMO INTERO' : 'SCHERMO INTERO';
+    ['btn-fullscreen', 'pm-fullscreen'].forEach(id => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.style.display = document.fullscreenEnabled ? '' : 'none';
+      el.textContent = txt;
+      el.classList.toggle('active', active);
+    });
+  }
+  syncFullscreenLabels();
+  document.addEventListener('fullscreenchange', () => {
+    syncFullscreenLabels();
+    syncMobileLayout();
+  });
+
+  // iOS Safari Add-to-Home-Screen hint (only on iOS Safari not launched as standalone PWA)
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isStandalone = window.matchMedia('(display-mode: standalone)').matches ||
+    window.matchMedia('(display-mode: fullscreen)').matches ||
+    window.navigator.standalone === true;
+  if (isIOS && !isStandalone) {
+    try {
+      if (!localStorage.getItem('qf_ios_hint_dismissed')) {
+        document.getElementById('ios-a2hs-hint').classList.remove('hidden');
+      }
+    } catch (_) {}
+  }
+  document.getElementById('ios-hint-close').onclick = () => {
+    document.getElementById('ios-a2hs-hint').classList.add('hidden');
+    try { localStorage.setItem('qf_ios_hint_dismissed', '1'); } catch (_) {}
   };
-  document.getElementById('btn-crt').onclick = (e) => {
-    opts.crt = !opts.crt;
-    document.getElementById('shell').classList.toggle('crt', opts.crt);
-    e.target.textContent = opts.crt ? 'CRT ON' : 'CRT OFF';
-    e.target.classList.toggle('active', opts.crt);
-  };
+
+  // Iframe fullscreen button on touch devices (opens GitHub Pages URL in new tab)
+  const openTabBtn = document.getElementById('btn-open-fullscreen-tab');
+  if (isTouchDevice && window.self !== window.top && openTabBtn) {
+    openTabBtn.href = location.href;
+    openTabBtn.classList.remove('hidden');
+  }
+
+  function openPausePanel() {
+    pausedByMenu = true;
+    resetTouchInput();
+    sendGuestNeutralInput();
+    const h2 = pauseOverlayEl.querySelector('h2');
+    if (h2) h2.textContent = isNetMode() ? 'PARTITA ONLINE IN CORSO' : 'PAUSA';
+    pauseOverlayEl.classList.remove('hidden');
+  }
+
+  function syncMobileLayout() {
+    const inPortrait = isTouchDevice && portraitMQ.matches;
+    const prevPortrait = pausedByPortrait;
+    pausedByPortrait = inPortrait;
+    portraitOverlayEl.classList.toggle('visible', inPortrait);
+
+    const matchVisible =
+      mode !== 'menu' &&
+      document.getElementById('menu-overlay').classList.contains('hidden') &&
+      document.getElementById('select-overlay').classList.contains('hidden') &&
+      document.getElementById('lobby-overlay').classList.contains('hidden') &&
+      document.getElementById('end-overlay').classList.contains('hidden');
+
+    if (inPortrait) {
+      if (!prevPortrait && matchVisible && mode === 'cpu') {
+        wasPausedByPortrait = true;
+      }
+      resetTouchInput();
+      sendGuestNeutralInput();
+    } else if (prevPortrait && wasPausedByPortrait) {
+      wasPausedByPortrait = false;
+      if (mode === 'cpu' && matchVisible) {
+        openPausePanel();
+      }
+    }
+
+    const overlaysHidden =
+      document.getElementById('menu-overlay').classList.contains('hidden') &&
+      document.getElementById('select-overlay').classList.contains('hidden') &&
+      document.getElementById('lobby-overlay').classList.contains('hidden') &&
+      document.getElementById('end-overlay').classList.contains('hidden') &&
+      pauseOverlayEl.classList.contains('hidden');
+
+    const inActiveMatch = mode !== 'menu' && overlaysHidden && !inPortrait;
+
+    if (isTouchDevice) {
+      // Show touch controls ONLY during active gameplay in landscape
+      touchUiEl.classList.toggle('visible', inActiveMatch);
+      if (!inActiveMatch) resetTouchInput();
+
+      // In active match landscape: guarantee >= 124px side bands so touch controls never cover fighters
+      if (inActiveMatch) {
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const minBand = 126; // >= 110px per side (6px gap from 116px controls to canvas edge)
+        const maxCanvasW = Math.max(320, Math.min(vw - minBand * 2, vh * (16 / 9)));
+        shellEl.style.width = Math.floor(maxCanvasW) + 'px';
+      } else {
+        shellEl.style.width = '';
+      }
+    } else {
+      shellEl.style.width = '';
+      touchUiEl.classList.toggle('visible', opts.touch);
+    }
+  }
+
+  if (portraitMQ.addEventListener) portraitMQ.addEventListener('change', syncMobileLayout);
+  else if (portraitMQ.addListener) portraitMQ.addListener(syncMobileLayout);
+  window.addEventListener('resize', syncMobileLayout);
+  window.addEventListener('orientationchange', syncMobileLayout);
+
+  // Sync audio/CRT toggle helpers (shared between desktop #topbar and mobile #pause-overlay)
+  function syncAudioUI() {
+    const txt = opts.audio ? 'AUDIO ON' : 'AUDIO OFF';
+    ['btn-audio', 'pm-audio'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) { el.textContent = txt; el.classList.toggle('active', opts.audio); }
+    });
+  }
+  function syncCrtUI() {
+    shellEl.classList.toggle('crt', opts.crt);
+    const txt = opts.crt ? 'CRT ON' : 'CRT OFF';
+    ['btn-crt', 'pm-crt'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) { el.textContent = txt; el.classList.toggle('active', opts.crt); }
+    });
+  }
+
+  // Topbar toggles (desktop + menu)
+  document.getElementById('btn-audio').onclick = () => { opts.audio = !opts.audio; syncAudioUI(); };
+  document.getElementById('btn-crt').onclick = () => { opts.crt = !opts.crt; syncCrtUI(); };
   document.getElementById('btn-shake').onclick = (e) => {
     opts.shake = !opts.shake;
     e.target.textContent = opts.shake ? 'SHAKE ON' : 'SHAKE OFF';
@@ -2505,25 +2714,151 @@
   };
   document.getElementById('btn-touch').onclick = (e) => {
     opts.touch = !opts.touch;
-    document.getElementById('touch-ui').classList.toggle('visible', opts.touch);
     e.target.classList.toggle('active', opts.touch);
+    syncMobileLayout();
   };
+  document.getElementById('btn-fullscreen').onclick = toggleFullscreen;
 
-  // Auto-enable touch controls on touch devices
-  if ('ontouchstart' in window || navigator.maxTouchPoints > 0) {
-    opts.touch = true;
-    document.getElementById('touch-ui').classList.add('visible');
-    document.getElementById('btn-touch').classList.add('active');
+  // Mobile pause button & overlay
+  document.getElementById('btn-mobile-pause').onclick = () => {
+    openPausePanel();
+    syncMobileLayout();
+  };
+  document.getElementById('pm-resume').onclick = () => {
+    pausedByMenu = false;
+    wasPausedByPortrait = false;
+    pauseOverlayEl.classList.add('hidden');
+    syncMobileLayout();
+  };
+  document.getElementById('pm-audio').onclick = () => { opts.audio = !opts.audio; syncAudioUI(); };
+  document.getElementById('pm-crt').onclick = () => { opts.crt = !opts.crt; syncCrtUI(); };
+  document.getElementById('pm-fullscreen').onclick = toggleFullscreen;
+  document.getElementById('pm-menu').onclick = backToMenu;
+
+  // --- REAL CIRCULAR 8-SECTOR D-PAD (single zone + setPointerCapture + 18% deadzone + multi-touch) ---
+  const dpadEl = document.getElementById('dpad');
+  const dpadNub = document.getElementById('dpad-nub');
+  const dpadArms = {
+    up: dpadEl.querySelector('.dpad-arm.up'),
+    down: dpadEl.querySelector('.dpad-arm.down'),
+    left: dpadEl.querySelector('.dpad-arm.left'),
+    right: dpadEl.querySelector('.dpad-arm.right')
+  };
+  let dpadPointerId = null;
+
+  function updateDpadVisuals(nx, ny) {
+    const maxOff = 24;
+    if (dpadNub) dpadNub.style.transform = `translate(${(nx * maxOff).toFixed(1)}px, ${(ny * maxOff).toFixed(1)}px)`;
+    dpadArms.up.classList.toggle('lit', touchState.up);
+    dpadArms.down.classList.toggle('lit', touchState.down);
+    dpadArms.left.classList.toggle('lit', touchState.left);
+    dpadArms.right.classList.toggle('lit', touchState.right);
   }
 
+  function applyDpadPointer(ev) {
+    const rect = dpadEl.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const radius = rect.width / 2;
+    const dx = ev.clientX - cx;
+    const dy = ev.clientY - cy;
+    const dist = Math.hypot(dx, dy);
+
+    const prevMask = (touchState.left ? 1 : 0) | (touchState.right ? 2 : 0) | (touchState.up ? 4 : 0) | (touchState.down ? 8 : 0);
+
+    if (dist < radius * 0.18) {
+      touchState.left = touchState.right = touchState.up = touchState.down = false;
+      updateDpadVisuals(0, 0);
+      return;
+    }
+
+    const deg = Math.atan2(dy, dx) * (180 / Math.PI); // -180..180 (0=right, -90=up, 90=down)
+    touchState.right = (deg >= -67.5 && deg <= 67.5);
+    touchState.down  = (deg >= 22.5 && deg <= 157.5);
+    touchState.left  = (deg >= 112.5 || deg <= -112.5);
+    touchState.up    = (deg <= -22.5 && deg >= -157.5);
+
+    const newMask = (touchState.left ? 1 : 0) | (touchState.right ? 2 : 0) | (touchState.up ? 4 : 0) | (touchState.down ? 8 : 0);
+    if (newMask !== prevMask && newMask !== 0) vibrateShort();
+
+    const clampDist = Math.min(1, dist / radius);
+    updateDpadVisuals((dx / dist) * clampDist, (dy / dist) * clampDist);
+  }
+
+  dpadEl.addEventListener('pointerdown', (ev) => {
+    ev.preventDefault();
+    ensureAudio();
+    if (dpadPointerId !== null) return;
+    dpadPointerId = ev.pointerId;
+    try { dpadEl.setPointerCapture(ev.pointerId); } catch (_) {}
+    applyDpadPointer(ev);
+  });
+  dpadEl.addEventListener('pointermove', (ev) => {
+    if (ev.pointerId !== dpadPointerId) return;
+    ev.preventDefault();
+    applyDpadPointer(ev);
+  });
+  const releaseDpad = (ev) => {
+    if (ev.pointerId !== dpadPointerId) return;
+    ev.preventDefault();
+    dpadPointerId = null;
+    touchState.left = touchState.right = touchState.up = touchState.down = false;
+    updateDpadVisuals(0, 0);
+  };
+  dpadEl.addEventListener('pointerup', releaseDpad);
+  dpadEl.addEventListener('pointercancel', releaseDpad);
+
+  // --- ATTACK BUTTONS (setPointerCapture so slight finger slip keeps pressed + multi-touch + vibrate) ---
   document.querySelectorAll('.tbtn').forEach(btn => {
     const act = btn.dataset.act;
-    const set = (v) => (ev) => { ev.preventDefault(); touchState[act] = v; ensureAudio(); };
-    btn.addEventListener('pointerdown', set(true));
-    btn.addEventListener('pointerup', set(false));
-    btn.addEventListener('pointerleave', set(false));
-    btn.addEventListener('pointercancel', set(false));
+    let activePtr = null;
+    btn.addEventListener('pointerdown', (ev) => {
+      ev.preventDefault();
+      ensureAudio();
+      if (activePtr !== null) return;
+      activePtr = ev.pointerId;
+      try { btn.setPointerCapture(ev.pointerId); } catch (_) {}
+      touchState[act] = true;
+      btn.classList.add('pressed');
+      vibrateShort();
+    });
+    const releaseBtn = (ev) => {
+      if (ev.pointerId !== activePtr) return;
+      ev.preventDefault();
+      activePtr = null;
+      touchState[act] = false;
+      btn.classList.remove('pressed');
+    };
+    btn.addEventListener('pointerup', releaseBtn);
+    btn.addEventListener('pointercancel', releaseBtn);
   });
+
+  // Block double-tap zoom / long-press / rubber-band scroll on canvas & touch controls
+  document.addEventListener('touchstart', (ev) => {
+    if (ev.target && ev.target.closest('button, a, input, label, select, textarea, .fighter-preview')) return;
+    if (ev.target && (ev.target.closest('#shell') || ev.target.closest('#touch-ui'))) {
+      ev.preventDefault();
+    }
+  }, { passive: false });
+
+  // Flush neutral input immediately on tab blur / background so online P2 never gets stuck
+  window.addEventListener('blur', () => {
+    resetTouchInput();
+    sendGuestNeutralInput();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      resetTouchInput();
+      sendGuestNeutralInput();
+    }
+  });
+
+  // Auto-enable touch state flag on touch devices (visibility controlled by syncMobileLayout)
+  if (isTouchDevice) {
+    opts.touch = true;
+    document.getElementById('btn-touch').classList.add('active');
+  }
+  syncMobileLayout();
 
   // Auto-join if ?room=XXXX is in URL
   const urlRoom = new URLSearchParams(location.search).get('room');
