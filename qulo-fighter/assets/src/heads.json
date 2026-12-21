@@ -193,6 +193,18 @@
         { "side": "left",  "x0": 52, "y0": 84, "x1": 56, "y1": 96 },
         { "side": "right", "x0": 92, "y0": 78, "x1": 86, "y1": 96 }
       ]
+    },
+    {
+      "key": "carlos",
+      "custom_png": "head_carlos_cut.png",
+      "max_width": 176,
+      "head_facing": 1
+    },
+    {
+      "key": "frankie_23",
+      "custom_png": "head_frankie23_cut.png",
+      "max_width": 176,
+      "head_facing": -1
     }
   ]
 }

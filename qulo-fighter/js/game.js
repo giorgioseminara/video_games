@@ -46,6 +46,14 @@
       accent: '#ffffff',
       shorts: '#1b1b22',
       skin: '#dfa67c'
+    },
+    equlizer: {
+      team: 'EQULIZER',
+      jersey: '#eb5ca8',
+      jerseyDark: '#a62d70',
+      accent: '#ffd43b',
+      shorts: '#1c1b26',
+      skin: '#e0a97e'
     }
   };
 
@@ -74,7 +82,7 @@
       chinV: 0.773
     }),
     rosso: makeRosterEntry('rosso', 'calonno', {
-      name: 'IL CAPIE',
+      name: 'CAPIE',
       specialName: 'BANANA VOLANTE',
       projKind: 'banana',
       projColor: '#ffe135',
@@ -87,7 +95,7 @@
       chinV: 0.779
     }),
     calonno_3: makeRosterEntry('calonno_3', 'calonno', {
-      name: 'IL MAC',
+      name: 'MAC',
       specialName: 'CAVALLINO',
       projKind: 'cavallino',
       projColor: '#f5b041',
@@ -192,9 +200,41 @@
       headFacing: -1,
       headScale: 1.30,
       portraitScale: 1.20,
+      portraitOffsetY: +0.03, // + = giù, - = su (frazione del riquadro)
       headAxisDeg: 0,
       chinU: 0.55,
       chinV: 0.72
+    }),
+    carlos: makeRosterEntry('carlos', 'calonno', {
+      name: 'CARLOOOS',
+      specialName: 'SPERMINI',
+      projKind: 'schizzo',
+      projColor: '#fff6e0',
+      projCore: '#ffffff',
+      torsoStyle: 'hoodie',
+      headFacing: 1,
+      headScale: 1.65,
+      portraitScale: 1.35,
+      portraitOffsetY: -0.06, // + = giù, - = su (frazione del riquadro)
+      headAxisDeg: 0,
+      chinU: 0.49,
+      chinV: 0.84
+    }),
+    frankie_23: makeRosterEntry('frankie_23', 'equlizer', {
+      name: 'FRANKIE 23',
+      specialName: 'PENE VOLANTE',
+      projKind: 'gomma',
+      projColor: '#ff7ec3',
+      projCore: '#ffe0f0',
+      torsoStyle: 'hoodie',
+      accessories: ['chain'],
+      headFacing: -1,
+      headScale: 1.04,
+      portraitScale: 1.05,
+      portraitOffsetY: 0, // + = giù, - = su (frazione del riquadro)
+      headAxisDeg: 0,
+      chinU: 0.56,
+      chinV: 0.80
     })
   };
   const ROSTER_KEYS = Object.keys(ROSTER);
@@ -304,6 +344,88 @@
       g2.gain.exponentialRampToValueAtTime(0.001, now + 0.27);
       osc2.connect(g2); g2.connect(ac.destination);
       osc2.start(now); osc2.stop(now + 0.27);
+    } else if (type === 'special_gomma') {
+      // Sospiro femminile morbido ("aaahhh...") con formanti vocali + soffio d'aria
+      const dur = 0.48;
+      // 1) Soffio d'aria filtrato su formante vocale "a"
+      const buf = ac.createBuffer(1, Math.floor(ac.sampleRate * dur), ac.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) {
+        const t = i / data.length;
+        const env = Math.pow(Math.sin(t * Math.PI), 0.75) * (1 - t * 0.35);
+        data[i] = (Math.random() * 2 - 1) * env;
+      }
+      const breathSrc = ac.createBufferSource();
+      breathSrc.buffer = buf;
+      const bpAir = ac.createBiquadFilter();
+      bpAir.type = 'bandpass';
+      bpAir.Q.setValueAtTime(3.2, now);
+      bpAir.frequency.setValueAtTime(1450, now);
+      bpAir.frequency.exponentialRampToValueAtTime(980, now + dur);
+      const airG = ac.createGain();
+      airG.gain.setValueAtTime(0.001, now);
+      airG.gain.linearRampToValueAtTime(0.24, now + 0.08);
+      airG.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      breathSrc.connect(bpAir); bpAir.connect(airG); airG.connect(ac.destination);
+      breathSrc.start(now);
+
+      // 2) Voce morbida nel registro femminile (F4 -> Bb3) con doppio filtro formante "a"
+      const voice = ac.createOscillator();
+      voice.type = 'sawtooth';
+      voice.frequency.setValueAtTime(360, now);
+      voice.frequency.exponentialRampToValueAtTime(335, now + 0.12);
+      voice.frequency.exponentialRampToValueAtTime(230, now + dur);
+      const f1 = ac.createBiquadFilter();
+      f1.type = 'bandpass';
+      f1.Q.setValueAtTime(4.5, now);
+      f1.frequency.setValueAtTime(840, now);
+      f1.frequency.exponentialRampToValueAtTime(660, now + dur);
+      const f2 = ac.createBiquadFilter();
+      f2.type = 'bandpass';
+      f2.Q.setValueAtTime(5.0, now);
+      f2.frequency.setValueAtTime(1480, now);
+      f2.frequency.exponentialRampToValueAtTime(1180, now + dur);
+      const vg = ac.createGain();
+      vg.gain.setValueAtTime(0.001, now);
+      vg.gain.linearRampToValueAtTime(0.22, now + 0.07);
+      vg.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      voice.connect(f1); f1.connect(vg);
+      voice.connect(f2); f2.connect(vg);
+      vg.connect(ac.destination);
+      voice.start(now); voice.stop(now + dur);
+    } else if (type === 'special_schizzo') {
+      // Suono schizzo d'acqua denso ("SPLASH / SQUIIRT!")
+      const dur = 0.24;
+      const buf = ac.createBuffer(1, Math.floor(ac.sampleRate * dur), ac.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) {
+        const t = i / data.length;
+        data[i] = (Math.random() * 2 - 1) * Math.sin(t * Math.PI) * (1 - t * 0.4);
+      }
+      const noise = ac.createBufferSource();
+      noise.buffer = buf;
+      const bp = ac.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.setValueAtTime(2.6, now);
+      bp.frequency.setValueAtTime(650, now);
+      bp.frequency.exponentialRampToValueAtTime(2500, now + 0.09);
+      bp.frequency.exponentialRampToValueAtTime(850, now + dur);
+      const ng = ac.createGain();
+      ng.gain.setValueAtTime(0.30, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      noise.connect(bp); bp.connect(ng); ng.connect(ac.destination);
+      noise.start(now);
+
+      // Bolla/goccia d'acqua brillante in sovrapposizione
+      const osc = ac.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(300, now);
+      osc.frequency.exponentialRampToValueAtTime(840, now + 0.085);
+      osc.frequency.exponentialRampToValueAtTime(480, now + 0.19);
+      g.gain.setValueAtTime(0.20, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.20);
+      osc.connect(g);
+      osc.start(now); osc.stop(now + 0.20);
     } else if (type === 'special_scarpa') {
       // Rumore di ciabatta / schiocco secco di gomma ("CIÀF! / SLAP!")
       const osc = ac.createOscillator();
@@ -2831,13 +2953,25 @@
       ctx.restore();
     }
 
-    // Accessories (e.g. gold chain cleanly below U-neck scoop; contrasted over jersey collar trim)
+    // Accessories (e.g. gold chain cleanly below U-neck scoop; contrasted over jersey collar trim or hoodie)
     if (c.accessories && c.accessories.includes('chain')) {
       if (torsoStyle === 'layered_tee') {
         ctx.strokeStyle = '#ffd43b';
         ctx.lineWidth = 3;
         ctx.beginPath();
         ctx.arc(0.5, shY + 7.5, 13.5, 0.12, Math.PI - 0.12);
+        ctx.stroke();
+      } else if (torsoStyle === 'hoodie') {
+        // Bold gold chain draped cleanly over hoodie collar fold
+        ctx.strokeStyle = '#111';
+        ctx.lineWidth = 5.2;
+        ctx.beginPath();
+        ctx.arc(0.5, shY + 7.5, 13.2, 0.14, Math.PI - 0.14);
+        ctx.stroke();
+        ctx.strokeStyle = '#ffd43b';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(0.5, shY + 7.5, 13.2, 0.14, Math.PI - 0.14);
         ctx.stroke();
       } else {
         // Bold dark backing + gold arc draped cleanly below yellow/contrast collar trim (Capelloni, Praffè)
@@ -3715,6 +3849,112 @@
     ctx.restore();
   }
 
+  function drawSchizzoProjectile() {
+    // Schizzo di gocce d'acqua color bianco panna in volo (goccia principale + gocce di scia)
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    const drawDrop = (x, y, rx, ry, rot) => {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(rot);
+      const grad = ctx.createRadialGradient(rx * 0.25, -ry * 0.25, 1.5, 0, 0, Math.max(rx, ry) * 1.2);
+      grad.addColorStop(0, '#ffffff');
+      grad.addColorStop(0.55, '#fff7e4');
+      grad.addColorStop(1, '#e8dbc0');
+
+      ctx.beginPath();
+      ctx.moveTo(-rx * 1.25, 0);
+      ctx.quadraticCurveTo(-rx * 0.35, -ry * 1.15, rx * 0.45, -ry * 0.95);
+      ctx.arc(rx * 0.32, 0, ry * 0.95, -Math.PI * 0.48, Math.PI * 0.48);
+      ctx.quadraticCurveTo(-rx * 0.35, ry * 1.15, -rx * 1.25, 0);
+      ctx.closePath();
+
+      ctx.fillStyle = grad;
+      ctx.fill();
+      ctx.strokeStyle = '#111111';
+      ctx.lineWidth = 2.6;
+      ctx.stroke();
+
+      // Riflesso lucido
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+      ctx.beginPath();
+      ctx.ellipse(rx * 0.28, -ry * 0.34, rx * 0.28, ry * 0.18, -0.25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    };
+
+    // Gocce secondarie in scia
+    drawDrop(-22, -10, 7.5, 5.2, -0.18);
+    drawDrop(-25, 9, 6.8, 4.6, 0.22);
+    drawDrop(-8, -14, 6.2, 4.4, -0.10);
+    drawDrop(-9, 13, 5.8, 4.2, 0.14);
+    // Goccia principale in testa
+    drawDrop(7, 0, 15.5, 11.2, 0);
+
+    ctx.restore();
+  }
+
+  function drawGommaProjectile() {
+    // Proiettile cartoon in silicone rosa lucido (stile arcade con contorno 3px e alone morbido)
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    const aura = ctx.createRadialGradient(0, 0, 4, 0, 0, 28);
+    aura.addColorStop(0, 'rgba(255, 180, 225, 0.55)');
+    aura.addColorStop(1, 'rgba(255, 100, 180, 0)');
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(0, 0, 28, 0, Math.PI * 2);
+    ctx.fill();
+
+    const grad = ctx.createLinearGradient(0, -10, 0, 10);
+    grad.addColorStop(0, '#ffa8d8');
+    grad.addColorStop(0.5, '#f25ca8');
+    grad.addColorStop(1, '#b82973');
+
+    // Corpo arrotondato con doppia base posteriore e punta bombata
+    ctx.fillStyle = grad;
+    ctx.strokeStyle = '#111111';
+    ctx.lineWidth = 2.8;
+
+    // Base doppia arrotondata sul retro
+    ctx.beginPath();
+    ctx.arc(-13, -6.5, 6.2, 0, Math.PI * 2);
+    ctx.arc(-13, 6.5, 6.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Asta centrale in gomma
+    ctx.beginPath();
+    ctx.roundRect(-13, -6.2, 24, 12.4, 5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Punta arrotondata lucida sul fronte
+    ctx.fillStyle = '#ff84c4';
+    ctx.beginPath();
+    ctx.ellipse(13, 0, 8.2, 7.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Riflesso silicone lucido (leggibile anche su telefono)
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(-7, -2.8);
+    ctx.lineTo(7, -2.8);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
+    ctx.beginPath();
+    ctx.ellipse(14.5, -2.6, 3.0, 1.8, -0.25, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
   function drawProjectiles() {
     for (const p of projectiles) {
       const sx = p.x - cameraX;
@@ -3756,6 +3996,14 @@
       } else if (p.kind === 'scarpa') {
         ctx.rotate(gameTime * 14 * dir);
         drawScarpaProjectile();
+      } else if (p.kind === 'schizzo') {
+        ctx.scale(dir, 1);
+        ctx.translate(0, Math.sin(gameTime * 28) * 2.5);
+        drawSchizzoProjectile();
+      } else if (p.kind === 'gomma') {
+        ctx.rotate(gameTime * 12 * dir);
+        ctx.scale(dir, 1);
+        drawGommaProjectile();
       } else {
         ctx.scale(dir, 1);
         ctx.rotate(Math.sin(gameTime * 42) * 0.09);
@@ -4681,7 +4929,8 @@
     const drawW = sw * sc;
     const drawH = sh * sc;
     const offsetX = (size - drawW) / 2;
-    const offsetY = (size - drawH) / 2;
+    // portraitOffsetY (opzionale nel ROSTER): sposta il viso in frazione di size (+ = giù, - = su)
+    const offsetY = (size - drawH) / 2 + (cfg.portraitOffsetY || 0) * size;
     targetCtx.save();
     if (needFlip) {
       targetCtx.translate(x + size, y);
