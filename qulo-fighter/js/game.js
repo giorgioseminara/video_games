@@ -4914,6 +4914,7 @@
     try {
       if (!document.fullscreenEnabled) return;
       if (document.fullscreenElement) {
+        fullscreenWanted = false; // uscita voluta: non rientrare da solo
         document.exitFullscreen().catch(() => {});
       } else {
         tryEnterFullscreenAndLandscape();
@@ -4933,10 +4934,21 @@
     });
   }
   syncFullscreenLabels();
+  // Sui telefoni lo schermo intero si perde quando si esce dal browser (WhatsApp, notifiche...).
+  // Se il giocatore lo stava usando, il primo tocco al rientro lo riattiva da solo:
+  // niente da cercare o scorrere. Si spegne solo se lo chiude lui con il pulsante.
+  let fullscreenWanted = false;
   document.addEventListener('fullscreenchange', () => {
+    if (document.fullscreenElement) fullscreenWanted = true;
     syncFullscreenLabels();
     syncMobileLayout();
   });
+  window.addEventListener('pointerup', () => {
+    if (isTouchDevice && fullscreenWanted && document.fullscreenEnabled &&
+        !document.fullscreenElement && !document.hidden) {
+      tryEnterFullscreenAndLandscape();
+    }
+  }, true);
 
   // iOS Safari Add-to-Home-Screen hint (only on iOS Safari not launched as standalone PWA)
   const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
