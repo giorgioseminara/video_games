@@ -434,28 +434,60 @@
         n2.start(now + off);
       });
     } else if (type === 'jump_molla') {
-      // Suono salto cartoon tipo molla ("BOING-oing-oing!")
+      // Suono salto cartoon molla molto marcato ("BOOOING-oing-oing!")
+      const dur = 0.65;
+
+      // 1. Corpo principale metallico/elastico (sawtooth + filtro risonante tipo molla/scacciapensieri)
       const osc = ac.createOscillator();
       const lfo = ac.createOscillator();
       const lfoGain = ac.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(190, now);
-      osc.frequency.exponentialRampToValueAtTime(520, now + 0.14);
-      osc.frequency.exponentialRampToValueAtTime(340, now + 0.36);
+      const lp = ac.createBiquadFilter();
+
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(110, now);
+      osc.frequency.exponentialRampToValueAtTime(580, now + 0.14);
+      osc.frequency.exponentialRampToValueAtTime(340, now + dur);
 
       lfo.type = 'sine';
-      lfo.frequency.setValueAtTime(18, now);
-      lfoGain.gain.setValueAtTime(135, now);
-      lfoGain.gain.exponentialRampToValueAtTime(12, now + 0.38);
+      lfo.frequency.setValueAtTime(13, now);
+      lfo.frequency.linearRampToValueAtTime(17, now + dur);
+      lfoGain.gain.setValueAtTime(220, now);
+      lfoGain.gain.exponentialRampToValueAtTime(32, now + dur);
       lfo.connect(lfoGain);
       lfoGain.connect(osc.frequency);
 
+      lp.type = 'lowpass';
+      lp.Q.setValueAtTime(6.0, now);
+      lp.frequency.setValueAtTime(650, now);
+      lp.frequency.exponentialRampToValueAtTime(2400, now + 0.14);
+      lp.frequency.exponentialRampToValueAtTime(900, now + dur);
+
       g.gain.setValueAtTime(0.01, now);
-      g.gain.linearRampToValueAtTime(0.24, now + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.001, now + 0.40);
-      osc.connect(g);
+      g.gain.linearRampToValueAtTime(0.32, now + 0.015);
+      g.gain.setValueAtTime(0.28, now + 0.24);
+      g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+      osc.connect(lp);
+      lp.connect(g);
       osc.start(now); lfo.start(now);
-      osc.stop(now + 0.40); lfo.stop(now + 0.40);
+      osc.stop(now + dur); lfo.stop(now + dur);
+
+      // 2. Sub-corpo caldo (triangle) sincronizzato allo stesso LFO per dare pancia al "BOOOING"
+      const sub = ac.createOscillator();
+      const subG = ac.createGain();
+      sub.type = 'triangle';
+      sub.frequency.setValueAtTime(110, now);
+      sub.frequency.exponentialRampToValueAtTime(520, now + 0.14);
+      sub.frequency.exponentialRampToValueAtTime(300, now + dur);
+      lfoGain.connect(sub.frequency);
+
+      subG.gain.setValueAtTime(0.01, now);
+      subG.gain.linearRampToValueAtTime(0.26, now + 0.015);
+      subG.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      sub.connect(subG);
+      subG.connect(ac.destination);
+      sub.start(now);
+      sub.stop(now + dur);
     } else if (type === 'special_granita') {
       // Suono "farinoso" / granuloso della granita (raschiamento ghiaccio tritato + cristalli croccanti)
       const dur = 0.36;
@@ -728,6 +760,21 @@
       g.gain.setValueAtTime(0.11, now);
       g.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
       osc.connect(g); osc.start(now); osc.stop(now + 0.11);
+    } else if (type === 'heal') {
+      // Bright 90s arcade ascending chime
+      const notes = [523.25, 659.25, 783.99, 1046.5];
+      notes.forEach((freq, idx) => {
+        const t0 = now + idx * 0.055;
+        const osc = ac.createOscillator();
+        const ng = ac.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, t0);
+        ng.gain.setValueAtTime(0.001, t0);
+        ng.gain.linearRampToValueAtTime(0.20, t0 + 0.012);
+        ng.gain.exponentialRampToValueAtTime(0.001, t0 + 0.18);
+        osc.connect(ng); ng.connect(ac.destination);
+        osc.start(t0); osc.stop(t0 + 0.19);
+      });
     } else if (type === 'fight' || type === 'round') {
       const notes = type === 'fight' ? [392, 523.25, 659.25] : [330, 440];
       notes.forEach((f, idx) => {
@@ -928,10 +975,10 @@
 
   // --- MOVE DATA (Street Fighter '90s frame timings in seconds) ---
   const MOVES = {
-    punch:    { startup: 0.07, active: 0.08, recovery: 0.14, dmg: 7,  chip: 0, reach: 86,  hitY: -116, kb: 210, stun: 0.22, tier: 'medium', meter: 10 },
-    kick:     { startup: 0.13, active: 0.10, recovery: 0.22, dmg: 12, chip: 1, reach: 108, hitY: -88,  kb: 340, stun: 0.30, tier: 'medium', meter: 15 },
-    uppercut: { startup: 0.08, active: 0.13, recovery: 0.28, dmg: 14, chip: 2, reach: 82,  hitY: -148, kb: 290, launch: -440, stun: 0.38, tier: 'large', meter: 16 },
-    special:  { startup: 0.18, active: 0.06, recovery: 0.26, dmg: 15, chip: 3, cost: 30,   tier: 'large' }
+    punch:    { startup: 0.07, active: 0.08, recovery: 0.14, dmg: 6.65,  chip: 0, reach: 86,  hitY: -116, kb: 210, stun: 0.22, tier: 'medium', meter: 10 },
+    kick:     { startup: 0.13, active: 0.10, recovery: 0.22, dmg: 11.4,  chip: 1, reach: 108, hitY: -88,  kb: 340, stun: 0.30, tier: 'medium', meter: 15 },
+    uppercut: { startup: 0.08, active: 0.13, recovery: 0.28, dmg: 13.3,  chip: 2, reach: 82,  hitY: -148, kb: 290, launch: -440, stun: 0.38, tier: 'large', meter: 16 },
+    special:  { startup: 0.18, active: 0.06, recovery: 0.26, dmg: 14.25, chip: 3, cost: 30,   tier: 'large' }
   };
 
   // --- GAME STATE ---
@@ -971,6 +1018,8 @@
   let particles = [];
   let effects = [];
   let popups = [];
+  let healthBonus = null;
+  let healthBonusUsedThisRound = false;
 
   function createFighter(slot, rosterKey, x, facing) {
     return {
@@ -1024,6 +1073,8 @@
     particles = [];
     effects = [];
     popups = [];
+    healthBonus = null;
+    healthBonusUsedThisRound = false;
     hitStopUntil = 0;
     koFlash = 0;
     koSlowMo = 0;
@@ -1162,6 +1213,23 @@
     if (foe.state === 'attack' && dist < 135 && Math.random() < 0.55) {
       if (towardLeft) inp.right = true; else inp.left = true;
       return inp;
+    }
+
+    // Health bonus pursuit (after defense priority & human-like reaction delay)
+    if (roundPhase === 'fight' && healthBonus && healthBonus.age >= healthBonus.cpuDelay) {
+      const aiDistB = Math.abs(healthBonus.x - ai.x);
+      const foeDistB = Math.abs(healthBonus.x - foe.x);
+      const wantsBonus = (ai.hp <= 50) || (healthBonus.cpuStealRoll && aiDistB < foeDistB);
+      if (wantsBonus) {
+        if (aiDistB > 22) {
+          if (healthBonus.x < ai.x) inp.left = true;
+          else inp.right = true;
+        }
+        if (aiDistB <= 75 && ai.y >= GROUND_Y - 2 && !ai.prevInput.up) {
+          inp.up = true;
+        }
+        return inp;
+      }
     }
 
     ai.aiTimer -= dt;
@@ -1328,8 +1396,8 @@
       startAttack(f, 'kick');
     } else if (onGround) {
       if (consumeBuffer(f, 'up')) {
-        f.vy = -790;
-        f.vx = (inp.right ? 1 : inp.left ? -1 : 0) * 285;
+        f.vy = -940;
+        f.vx = (inp.right ? 1 : inp.left ? -1 : 0) * 330;
         f.state = 'jump';
         f.stateTime = 0;
         f.squashX = 0.82; f.squashY = 1.24;
@@ -1481,9 +1549,138 @@
     }
   }
 
+  function applyHealFeedback(x, y) {
+    playSfx('heal');
+    spawnPopup(x, y - 14, '+25', '#4dff88');
+    spawnSparks(x, y, '#ff6fa5', 14, 210);
+    spawnSparks(x, y, '#6dff9c', 10, 180);
+  }
+
+  function spawnHealthBonus() {
+    const z = Math.max(1, sceneZoom || 1);
+    const midScreenX = (fighters[0].x + fighters[1].x) / 2 - cameraX;
+    const screenMargin = 95;
+    const visMinX = Math.max(100, cameraX + midScreenX + (screenMargin - midScreenX) / z);
+    const visMaxX = Math.min(STAGE_W - 100, cameraX + midScreenX + (W - screenMargin - midScreenX) / z);
+    const loX = Math.min(visMinX, visMaxX);
+    const hiX = Math.max(visMinX, visMaxX);
+
+    const minClearFromFighter = 115;
+    const low = fighters[0].hp <= fighters[1].hp ? fighters[0] : fighters[1];
+    const high = low === fighters[0] ? fighters[1] : fighters[0];
+    const enforceFair = (high.hp - low.hp) > 10;
+    const maxLeaderAdv = 90; // Leader can never be much closer than the trailing fighter
+
+    const isFairAndClear = (cand) => {
+      if (Math.abs(cand - fighters[0].x) < minClearFromFighter) return false;
+      if (Math.abs(cand - fighters[1].x) < minClearFromFighter) return false;
+      if (enforceFair && (Math.abs(cand - low.x) - Math.abs(cand - high.x)) > maxLeaderAdv) return false;
+      return true;
+    };
+
+    // Random side (left or right of midpoint), keeping it fair and contestable
+    const midWorldX = (fighters[0].x + fighters[1].x) / 2;
+    const preferLeft = Math.random() < 0.5;
+    const sideLo = preferLeft ? loX : Math.max(loX, midWorldX);
+    const sideHi = preferLeft ? Math.min(hiX, midWorldX) : hiX;
+
+    let chosenX = null;
+    if (sideHi > sideLo + 10) {
+      for (let i = 0; i < 24; i++) {
+        const cand = sideLo + Math.random() * (sideHi - sideLo);
+        if (isFairAndClear(cand)) { chosenX = cand; break; }
+      }
+    }
+    if (chosenX === null) {
+      for (let i = 0; i < 40; i++) {
+        const cand = loX + Math.random() * Math.max(1, hiX - loX);
+        if (isFairAndClear(cand)) { chosenX = cand; break; }
+      }
+    }
+    if (chosenX === null) {
+      // Fallback: pick visible X that maximizes clearance while penalizing unfair leader advantage
+      let bestScore = -Infinity;
+      for (let i = 0; i <= 24; i++) {
+        const cand = loX + (hiX - loX) * (i / 24);
+        const clear = Math.min(Math.abs(cand - fighters[0].x), Math.abs(cand - fighters[1].x));
+        const adv = enforceFair ? Math.max(0, Math.abs(cand - low.x) - Math.abs(cand - high.x) - maxLeaderAdv) : 0;
+        const score = clear - adv * 1.5;
+        if (score > bestScore) {
+          bestScore = score;
+          chosenX = cand;
+        }
+      }
+    }
+    const chosenY = 178 + Math.random() * 44; // Always below HUD (even at 1.2x zoom) and reachable by normal jump
+    healthBonusUsedThisRound = true;
+    healthBonus = {
+      x: Math.round(chosenX),
+      y: Math.round(chosenY),
+      life: 8.0,
+      maxLife: 8.0,
+      age: 0,
+      cpuDelay: 0.25 + Math.random() * 0.25,
+      cpuStealRoll: Math.random() < 0.5
+    };
+  }
+
+  function updateHealthBonus(dt) {
+    if (roundPhase !== 'fight') {
+      healthBonus = null;
+      return;
+    }
+    if (!healthBonusUsedThisRound && !healthBonus) {
+      const f0Half = fighters[0].hp > 0 && fighters[0].hp <= 50;
+      const f1Half = fighters[1].hp > 0 && fighters[1].hp <= 50;
+      if (f0Half || f1Half) {
+        spawnHealthBonus();
+      }
+    }
+    if (!healthBonus) return;
+
+    healthBonus.life -= dt;
+    healthBonus.age += dt;
+    if (healthBonus.life <= 0) {
+      healthBonus = null;
+      return;
+    }
+
+    // Check pickup collision with either alive fighter (closer fighter wins ties)
+    const pickupR = 26;
+    let picker = null;
+    let bestD2 = Infinity;
+    for (const f of fighters) {
+      if (f.state === 'ko' || f.hp <= 0) continue;
+      const minX = f.x - 36;
+      const maxX = f.x + 36;
+      const minY = f.y - (f.state === 'crouch' ? 148 : 186);
+      const maxY = f.y - 8;
+      const cx = Math.max(minX, Math.min(healthBonus.x, maxX));
+      const cy = Math.max(minY, Math.min(healthBonus.y, maxY));
+      const dx = healthBonus.x - cx;
+      const dy = healthBonus.y - cy;
+      const d2 = dx * dx + dy * dy;
+      if (d2 <= pickupR * pickupR && d2 < bestD2) {
+        bestD2 = d2;
+        picker = f;
+      }
+    }
+
+    if (picker) {
+      const bx = healthBonus.x;
+      const by = healthBonus.y;
+      picker.hp = Math.min(100, picker.hp + 25);
+      picker.trailHp = Math.max(picker.trailHp, picker.hp);
+      healthBonus = null;
+      applyHealFeedback(bx, by);
+      emitNetEvent('heal', { x: Math.round(bx), y: Math.round(by), slot: picker.slot });
+    }
+  }
+
   function endRound(winnerSlot) {
     roundPhase = 'ko';
     phaseTimer = 2.6;
+    healthBonus = null;
     if (winnerSlot >= 0) {
       fighters[winnerSlot].rounds += 1;
       fighters[winnerSlot].state = 'victory';
@@ -1565,11 +1762,12 @@
     updateFighter(fighters[0], fighters[1], in0, dt);
     updateFighter(fighters[1], fighters[0], in1, dt);
     updateProjectiles(dt);
+    updateHealthBonus(dt);
 
     // Pushbox separation (no overlapping fighters or heads in melee)
     const dx = fighters[1].x - fighters[0].x;
     const minSep = 82;
-    if (Math.abs(dx) < minSep && Math.abs(fighters[1].y - fighters[0].y) < 130) {
+    if (Math.abs(dx) < minSep && Math.abs(fighters[1].y - fighters[0].y) < 108) {
       const push = (minSep - Math.abs(dx)) * 0.5;
       const sign = dx >= 0 ? 1 : -1;
       fighters[0].x = Math.max(70, Math.min(STAGE_W - 70, fighters[0].x - sign * push));
@@ -3430,6 +3628,89 @@
     ctx.stroke();
   }
 
+  function drawHealthBonus() {
+    if (!healthBonus || roundPhase !== 'fight') return;
+    const t = performance.now() / 1000;
+    const blinking = healthBonus.life <= 2.0;
+    const alpha = blinking ? (Math.sin(t * 28) > 0 ? 1 : 0.18) : 1;
+
+    const sx = healthBonus.x - cameraX;
+    const bob = Math.sin(t * 4.5) * 4.5;
+    const sy = healthBonus.y + bob;
+    const pulse = 1 + Math.sin(t * 6.5) * 0.07;
+
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.globalAlpha = alpha;
+
+    // Pulsing warm outer glow for high contrast on Piazzale Qulo and 667x330 mobile screens
+    const glowR = 38 + Math.sin(t * 6.5) * 6;
+    const glow = ctx.createRadialGradient(0, 0, 6, 0, 0, glowR);
+    glow.addColorStop(0, 'rgba(255, 240, 175, 0.85)');
+    glow.addColorStop(0.48, 'rgba(255, 110, 155, 0.55)');
+    glow.addColorStop(1, 'rgba(255, 70, 125, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, 0, glowR, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.scale(pulse, pulse);
+
+    // Cartoon plump "cuore / culo rovesciato" path
+    const traceHeart = () => {
+      ctx.beginPath();
+      ctx.moveTo(0, 20);
+      ctx.bezierCurveTo(-24, 9, -27, -14, -12, -19);
+      ctx.bezierCurveTo(-4, -22, 0, -14, 0, -10);
+      ctx.bezierCurveTo(0, -14, 4, -22, 12, -19);
+      ctx.bezierCurveTo(27, -14, 24, 9, 0, 20);
+      ctx.closePath();
+    };
+
+    // Soft bright white rim under the dark cartoon outline for instant legibility
+    traceHeart();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
+    ctx.lineWidth = 6.5;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+
+    // Plump peachy-pink cartoon fill
+    const fillGrad = ctx.createRadialGradient(-6, -8, 3, 0, 2, 26);
+    fillGrad.addColorStop(0, '#ffd4c8');
+    fillGrad.addColorStop(0.45, '#ff8fa3');
+    fillGrad.addColorStop(1, '#e83e6c');
+    traceHeart();
+    ctx.fillStyle = fillGrad;
+    ctx.fill();
+
+    // Bold #111 cartoon outline (>= 2.5px)
+    ctx.strokeStyle = '#111111';
+    ctx.lineWidth = 3.2;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+
+    // Subtle playful cartoon cleft crease between the two plump lobes
+    ctx.beginPath();
+    ctx.moveTo(0, -10);
+    ctx.quadraticCurveTo(0.8, -1, -0.5, 4);
+    ctx.strokeStyle = '#9e2849';
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+
+    // Cartoon glossy highlights on both lobes
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.82)';
+    ctx.beginPath();
+    ctx.ellipse(-10.5, -9, 5.2, 3.0, -0.55, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+    ctx.beginPath();
+    ctx.ellipse(9.5, -10, 3.2, 2.0, 0.45, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
   function drawProjectiles() {
     for (const p of projectiles) {
       const sx = p.x - cameraX;
@@ -4051,6 +4332,7 @@
       drawFighter(fighters[0]);
       drawFighter(fighters[1]);
       drawProjectiles();
+      drawHealthBonus();
       drawParticlesAndPopups();
       if (_z > 1) ctx.restore();
       if (koFlash > 0) {
@@ -4203,6 +4485,8 @@
           createFighter(0, DEFAULT_ROSTER[0], STAGE_W / 2 - 190, 1),
           createFighter(1, DEFAULT_ROSTER[1], STAGE_W / 2 + 190, -1)
         ];
+        healthBonus = null;
+        healthBonusUsedThisRound = false;
         stopMenuMusic();
         mode = 'net-guest';
         pausedByMenu = false;
@@ -4265,6 +4549,7 @@
         fl: +f.flashTimer.toFixed(2), cc: f.comboCount, ct: +f.comboTimer.toFixed(2)
       })),
       pr: projectiles.map(p => ({ x: Math.round(p.x), y: Math.round(p.y), d: p.dir || 1, c: p.color, cr: p.core, k: p.kind })),
+      hb: healthBonus ? { x: Math.round(healthBonus.x), y: Math.round(healthBonus.y), l: +healthBonus.life.toFixed(2) } : null,
       ev: netEventsQueue
     });
     netEventsQueue = [];
@@ -4292,12 +4577,14 @@
       f.flashTimer = d.fl; f.comboCount = d.cc || 0; f.comboTimer = d.ct || 0;
     });
     projectiles = s.pr.map(p => ({ x: p.x, y: p.y, dir: p.d || 1, color: p.c, core: p.cr, kind: p.k }));
+    healthBonus = s.hb ? { x: s.hb.x, y: s.hb.y, life: s.hb.l, maxLife: 8.0 } : null;
 
     if (s.ev && s.ev.length) {
       for (const e of s.ev) {
         if (e.type === 'hit') applyHitFeedback(e.data.tier, e.data.hx, e.data.hy, e.data.blocked, e.data.isKo);
         else if (e.type === 'special') playSfx(e.data && e.data.kind ? 'special_' + e.data.kind : 'special');
         else if (e.type === 'round') playSfx('round');
+        else if (e.type === 'heal') applyHealFeedback(e.data.x, e.data.y);
       }
     }
     if (roundPhase === 'over' && prevPhase !== 'over') showEndScreen();
@@ -4469,6 +4756,8 @@
   function backToMenu() {
     closeNet();
     mode = 'menu';
+    healthBonus = null;
+    healthBonusUsedThisRound = false;
     startMenuMusic();
     pausedByMenu = false;
     wasPausedByPortrait = false;
