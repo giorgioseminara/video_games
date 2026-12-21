@@ -73,7 +73,7 @@
       chinV: 0.773
     }),
     rosso: makeRosterEntry('rosso', 'calonno', {
-      name: 'IL CAPIETANO',
+      name: 'IL CAPIE',
       specialName: 'BANANA VOLANTE',
       projKind: 'banana',
       projColor: '#ffe135',
@@ -84,7 +84,7 @@
       chinV: 0.779
     }),
     calonno_3: makeRosterEntry('calonno_3', 'calonno', {
-      name: 'MAC',
+      name: 'IL MAC',
       specialName: 'CAVALLINO',
       projKind: 'cavallino',
       projColor: '#f5b041',
@@ -96,15 +96,61 @@
       chinV: 0.771
     }),
     fauni_4: makeRosterEntry('fauni_4', 'fauni', {
-      name: 'SSTIGER',
+      name: 'SS TIGER',
       specialName: 'VIRUS',
       projKind: 'virus',
       projColor: '#39e65c',
       projCore: '#d9ff66',
       headFacing: 1,
-      headAxisDeg: 0,
+      headAxisDeg: 6,
       chinU: 0.41,
       chinV: 0.715
+    }),
+    calonno_2: makeRosterEntry('calonno_2', 'calonno', {
+      name: 'PANTERA',
+      specialName: 'IMPRONTA FELINA',
+      projKind: 'impronta',
+      projColor: '#b366ff',
+      projCore: '#ffe6ff',
+      headFacing: 1,
+      headAxisDeg: 6,
+      chinU: 0.45,
+      chinV: 0.71
+    }),
+    fauni_3: makeRosterEntry('fauni_3', 'fauni', {
+      name: 'PRAFFÈ',
+      specialName: 'RANA VOLANTE',
+      projKind: 'rana',
+      projColor: '#58d64a',
+      projCore: '#d4ff9c',
+      accessories: ['chain'],
+      headFacing: -1,
+      headAxisDeg: 0,
+      chinU: 0.60,
+      chinV: 0.75
+    }),
+    calonno_4: makeRosterEntry('calonno_4', 'calonno', {
+      name: 'FOBICO',
+      specialName: 'GRANITA',
+      projKind: 'granita',
+      projColor: '#7be0ff',
+      projCore: '#ffffff',
+      headFacing: 1,
+      headAxisDeg: 0,
+      chinU: 0.46,
+      chinV: 0.69
+    }),
+    fauni_5: makeRosterEntry('fauni_5', 'fauni', {
+      name: 'CIONDOLO',
+      specialName: 'PATATINE',
+      projKind: 'patatine',
+      projColor: '#ffcb2e',
+      projCore: '#fff3a6',
+      jumpSfx: 'jump_molla',
+      headFacing: -1,
+      headAxisDeg: 0,
+      chinU: 0.61,
+      chinV: 0.69
     })
   };
   const ROSTER_KEYS = Object.keys(ROSTER);
@@ -214,6 +260,198 @@
       g2.gain.exponentialRampToValueAtTime(0.001, now + 0.27);
       osc2.connect(g2); g2.connect(ac.destination);
       osc2.start(now); osc2.stop(now + 0.27);
+    } else if (type === 'special_patatine') {
+      // Suono croccante tipo fritto ("crick-crack-sizzz!"): crepitio olio + scrocchio secco
+      const dur = 0.34;
+      const buf = ac.createBuffer(1, Math.floor(ac.sampleRate * dur), ac.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) {
+        const t = i / data.length;
+        // Micro-picchi secchi aleatori (effetto frittura/croccantezza)
+        const pop = Math.random() > 0.86 ? 2.1 : 0.45;
+        const env = Math.pow(1 - t, 0.7);
+        data[i] = Math.max(-1, Math.min(1, (Math.random() * 2 - 1) * pop * env));
+      }
+      const noise = ac.createBufferSource();
+      noise.buffer = buf;
+
+      const bp = ac.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(3200, now);
+      bp.frequency.exponentialRampToValueAtTime(4800, now + 0.08);
+      bp.frequency.exponentialRampToValueAtTime(2200, now + dur);
+      bp.Q.setValueAtTime(1.4, now);
+
+      g.gain.setValueAtTime(0.30, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      noise.connect(bp); bp.connect(g);
+      noise.start(now);
+
+      // Doppio "crack" secco iniziale da patatina spezzata
+      [0, 0.065].forEach((off) => {
+        const b2 = ac.createBuffer(1, Math.floor(ac.sampleRate * 0.045), ac.sampleRate);
+        const d2 = b2.getChannelData(0);
+        for (let i = 0; i < d2.length; i++) d2[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d2.length, 2.2);
+        const n2 = ac.createBufferSource();
+        n2.buffer = b2;
+        const hp = ac.createBiquadFilter();
+        hp.type = 'highpass';
+        hp.frequency.setValueAtTime(2100, now + off);
+        const gn2 = ac.createGain();
+        gn2.gain.setValueAtTime(0.28, now + off);
+        gn2.gain.exponentialRampToValueAtTime(0.001, now + off + 0.045);
+        n2.connect(hp); hp.connect(gn2); gn2.connect(ac.destination);
+        n2.start(now + off);
+      });
+    } else if (type === 'jump_molla') {
+      // Suono salto cartoon tipo molla ("BOING-oing-oing!")
+      const osc = ac.createOscillator();
+      const lfo = ac.createOscillator();
+      const lfoGain = ac.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(190, now);
+      osc.frequency.exponentialRampToValueAtTime(520, now + 0.14);
+      osc.frequency.exponentialRampToValueAtTime(340, now + 0.36);
+
+      lfo.type = 'sine';
+      lfo.frequency.setValueAtTime(18, now);
+      lfoGain.gain.setValueAtTime(135, now);
+      lfoGain.gain.exponentialRampToValueAtTime(12, now + 0.38);
+      lfo.connect(lfoGain);
+      lfoGain.connect(osc.frequency);
+
+      g.gain.setValueAtTime(0.01, now);
+      g.gain.linearRampToValueAtTime(0.24, now + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.40);
+      osc.connect(g);
+      osc.start(now); lfo.start(now);
+      osc.stop(now + 0.40); lfo.stop(now + 0.40);
+    } else if (type === 'special_granita') {
+      // Suono "farinoso" / granuloso della granita (raschiamento ghiaccio tritato + cristalli croccanti)
+      const dur = 0.36;
+      const buf = ac.createBuffer(1, Math.floor(ac.sampleRate * dur), ac.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) {
+        const t = i / data.length;
+        // Modulazione granulosa irregolare (effetto cristalli di ghiaccio/farina)
+        const grain = 0.35 + 0.65 * Math.abs(Math.sin(i * 0.018) * Math.sin(i * 0.0047));
+        const env = Math.sin(t * Math.PI);
+        data[i] = (Math.random() * 2 - 1) * grain * env;
+      }
+      const noise = ac.createBufferSource();
+      noise.buffer = buf;
+
+      const bp = ac.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1900, now);
+      bp.frequency.linearRampToValueAtTime(3400, now + 0.14);
+      bp.frequency.exponentialRampToValueAtTime(1400, now + dur);
+      bp.Q.setValueAtTime(1.1, now);
+
+      g.gain.setValueAtTime(0.32, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      noise.connect(bp); bp.connect(g);
+      noise.start(now);
+
+      // Piccolo scricchiolio acuto di ghiaccio
+      const buf2 = ac.createBuffer(1, Math.floor(ac.sampleRate * 0.16), ac.sampleRate);
+      const d2 = buf2.getChannelData(0);
+      for (let i = 0; i < d2.length; i++) {
+        d2[i] = (Math.random() > 0.72 ? (Math.random() * 2 - 1) : 0) * (1 - i / d2.length);
+      }
+      const n2 = ac.createBufferSource();
+      n2.buffer = buf2;
+      const hp = ac.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.setValueAtTime(3800, now);
+      const ng2 = ac.createGain();
+      ng2.gain.setValueAtTime(0.18, now);
+      ng2.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      n2.connect(hp); hp.connect(ng2); ng2.connect(ac.destination);
+      n2.start(now);
+    } else if (type === 'special_rana') {
+      // Verso della rana ("cra-CRA!"): doppio gracidio gutturale modulato
+      [0, 0.14].forEach((offset, idx) => {
+        const osc = ac.createOscillator();
+        const lfo = ac.createOscillator();
+        const lfoGain = ac.createGain();
+        const bp = ac.createBiquadFilter();
+        const gn = ac.createGain();
+        const t0 = now + offset;
+        const dur = idx === 0 ? 0.11 : 0.16;
+
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(idx === 0 ? 185 : 210, t0);
+        osc.frequency.exponentialRampToValueAtTime(idx === 0 ? 130 : 140, t0 + dur);
+
+        // Modulazione rapida "rrribbit"
+        lfo.type = 'square';
+        lfo.frequency.setValueAtTime(36, t0);
+        lfoGain.gain.setValueAtTime(55, t0);
+        lfo.connect(lfoGain);
+        lfoGain.connect(osc.frequency);
+
+        bp.type = 'bandpass';
+        bp.frequency.setValueAtTime(idx === 0 ? 640 : 780, t0);
+        bp.Q.setValueAtTime(3.2, t0);
+
+        gn.gain.setValueAtTime(0.01, t0);
+        gn.gain.linearRampToValueAtTime(0.24, t0 + 0.02);
+        gn.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+
+        osc.connect(bp); bp.connect(gn); gn.connect(ac.destination);
+        osc.start(t0); lfo.start(t0);
+        osc.stop(t0 + dur); lfo.stop(t0 + dur);
+      });
+    } else if (type === 'special_impronta') {
+      // Verso / ruggito della pantera ("grrr-ROAAAR!"): ringhio basso + soffio filtrato
+      const osc = ac.createOscillator();
+      const lfo = ac.createOscillator();
+      const lfoGain = ac.createGain();
+      const lp = ac.createBiquadFilter();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(165, now);
+      osc.frequency.exponentialRampToValueAtTime(240, now + 0.09);
+      osc.frequency.exponentialRampToValueAtTime(78, now + 0.46);
+
+      // Modulazione ruvida da ringhio felino
+      lfo.type = 'sawtooth';
+      lfo.frequency.setValueAtTime(34, now);
+      lfoGain.gain.setValueAtTime(28, now);
+      lfo.connect(lfoGain);
+      lfoGain.connect(osc.frequency);
+
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(900, now);
+      lp.frequency.exponentialRampToValueAtTime(320, now + 0.46);
+
+      g.gain.setValueAtTime(0.01, now);
+      g.gain.linearRampToValueAtTime(0.26, now + 0.05);
+      g.gain.setValueAtTime(0.22, now + 0.22);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+      osc.connect(lp); lp.connect(g);
+      osc.start(now); lfo.start(now);
+      osc.stop(now + 0.48); lfo.stop(now + 0.48);
+
+      // Soffio gutturale / soffio del ruggito
+      const buf = ac.createBuffer(1, Math.floor(ac.sampleRate * 0.40), ac.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) {
+        const env = Math.sin((i / data.length) * Math.PI);
+        data[i] = (Math.random() * 2 - 1) * env;
+      }
+      const noise = ac.createBufferSource();
+      noise.buffer = buf;
+      const bp = ac.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(520, now);
+      bp.frequency.exponentialRampToValueAtTime(260, now + 0.40);
+      bp.Q.setValueAtTime(1.5, now);
+      const ng = ac.createGain();
+      ng.gain.setValueAtTime(0.18, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.40);
+      noise.connect(bp); bp.connect(ng); ng.connect(ac.destination);
+      noise.start(now);
     } else if (type === 'special_virus') {
       // Effetto bio-tossico / bolle virali arcade ("blub-bzz-sneeze!")
       const osc = ac.createOscillator();
@@ -966,7 +1204,7 @@
         f.stateTime = 0;
         f.squashX = 0.82; f.squashY = 1.24;
         spawnDust(f.x, GROUND_Y, 6);
-        playSfx('jump');
+        playSfx(f.cfg.jumpSfx || 'jump');
       } else if (inp.down) {
         f.state = 'crouch';
         f.vx = 0;
@@ -1894,6 +2132,288 @@
     ctx.beginPath(); ctx.arc(-3.5, -1.5, 1.2, 0, Math.PI * 2); ctx.arc(4.5, -1.5, 1.2, 0, Math.PI * 2); ctx.fill();
   }
 
+  function drawImprontaProjectile() {
+    // Alone violaceo/cremisi per risaltare bene sullo sfondo dell'asfalto
+    const grad = ctx.createRadialGradient(0, 0, 4, 0, 0, 30);
+    grad.addColorStop(0, 'rgba(255, 220, 255, 0.55)');
+    grad.addColorStop(0.55, 'rgba(179, 102, 255, 0.34)');
+    grad.addColorStop(1, 'rgba(120, 40, 200, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath(); ctx.arc(0, 0, 30, 0, Math.PI * 2); ctx.fill();
+
+    // Ruota l'impronta in avanti (dita verso +X)
+    ctx.save();
+    ctx.rotate(Math.PI / 2);
+
+    // 4 cuscinetti delle dita + artigli bianchi sporgenti
+    const toes = [
+      { x: -12, y: -4,  r: 4.5, a: -0.35 },
+      { x: -4.5, y: -12, r: 4.8, a: -0.12 },
+      { x: 4.5,  y: -12, r: 4.8, a: 0.12 },
+      { x: 12,   y: -4,  r: 4.5, a: 0.35 }
+    ];
+    for (const t of toes) {
+      ctx.save();
+      ctx.translate(t.x, t.y);
+      ctx.rotate(t.a);
+      // Artiglio affilato
+      ctx.fillStyle = '#fff5ff';
+      ctx.strokeStyle = '#111';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-2.2, -3.5);
+      ctx.lineTo(0, -10.5);
+      ctx.lineTo(2.2, -3.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Cuscinetto nero da pantera
+      ctx.fillStyle = '#1e1628';
+      ctx.strokeStyle = '#e5b8ff';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, t.r * 0.85, t.r * 1.15, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Cuscinetto palmare centrale (sagoma felina a 3 lobi in basso)
+    ctx.fillStyle = '#1e1628';
+    ctx.strokeStyle = '#e5b8ff';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(-9, 8);
+    ctx.quadraticCurveTo(-12, 1, -5, 0);
+    ctx.quadraticCurveTo(0, -3, 5, 0);
+    ctx.quadraticCurveTo(12, 1, 9, 8);
+    ctx.quadraticCurveTo(7, 13, 3.5, 11);
+    ctx.quadraticCurveTo(0, 14, -3.5, 11);
+    ctx.quadraticCurveTo(-7, 13, -9, 8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  function drawRanaProjectile() {
+    // Leggero alone verde acido per risaltare sullo sfondo
+    const grad = ctx.createRadialGradient(0, 0, 4, 0, 0, 29);
+    grad.addColorStop(0, 'rgba(212, 255, 156, 0.55)');
+    grad.addColorStop(0.55, 'rgba(88, 214, 74, 0.30)');
+    grad.addColorStop(1, 'rgba(88, 214, 74, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath(); ctx.arc(0, 0, 29, 0, Math.PI * 2); ctx.fill();
+
+    const kick = Math.sin(gameTime * 28) * 3;
+
+    // Zampa posteriore estesa al salto
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 7.5;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-8, 4);
+    ctx.lineTo(-18, 9 - kick);
+    ctx.lineTo(-26, 4 - kick);
+    ctx.stroke();
+    ctx.strokeStyle = '#3da832';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(-8, 4);
+    ctx.lineTo(-18, 9 - kick);
+    ctx.lineTo(-26, 4 - kick);
+    ctx.stroke();
+
+    // Zampa anteriore
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(8, 5);
+    ctx.lineTo(16, 12 + kick * 0.5);
+    ctx.stroke();
+    ctx.strokeStyle = '#4ec73f';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(8, 5);
+    ctx.lineTo(16, 12 + kick * 0.5);
+    ctx.stroke();
+
+    // Corpo ovale della rana
+    ctx.fillStyle = '#4ec73f';
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.ellipse(0, 1, 15, 10.5, -0.1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Pancia chiara giallo-verde
+    ctx.fillStyle = '#c8f582';
+    ctx.beginPath();
+    ctx.ellipse(2, 5.5, 10, 4.5, -0.08, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Macchioline sulla schiena
+    ctx.fillStyle = '#25731c';
+    ctx.beginPath();
+    ctx.arc(-5, -3.5, 2.4, 0, Math.PI * 2);
+    ctx.arc(2, -5, 1.9, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Sorrisone da rana
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(7, 2);
+    ctx.quadraticCurveTo(13, 4, 15, 0.5);
+    ctx.stroke();
+
+    // Occhio sporgente giallo con pupilla nera
+    ctx.fillStyle = '#4ec73f';
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(8, -8.5, 5.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#fff166';
+    ctx.beginPath();
+    ctx.arc(8.6, -8.5, 3.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#111';
+    ctx.beginPath();
+    ctx.arc(9.8, -8.5, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function drawGranitaProjectile() {
+    // Alone ghiacciato azzurro/bianco
+    const grad = ctx.createRadialGradient(0, 0, 4, 0, 0, 30);
+    grad.addColorStop(0, 'rgba(255, 255, 255, 0.65)');
+    grad.addColorStop(0.55, 'rgba(123, 224, 255, 0.36)');
+    grad.addColorStop(1, 'rgba(123, 224, 255, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath(); ctx.arc(0, 0, 30, 0, Math.PI * 2); ctx.fill();
+
+    // Cupola di granita al limone/ghiaccio sopra il bicchiere
+    ctx.fillStyle = '#e8fbff';
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.arc(0, -5, 12.5, Math.PI, 0, false);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Cucchiaino inclinato che spunta dalla granita
+    ctx.save();
+    ctx.translate(4, -11);
+    ctx.rotate(0.45);
+    ctx.fillStyle = '#ff4d6d';
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.roundRect(-2.2, -14, 4.4, 15, 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // Granellini / cristalli di ghiaccio sulla cupola
+    ctx.fillStyle = '#8adfff';
+    ctx.beginPath();
+    ctx.arc(-5, -10, 1.8, 0, Math.PI * 2);
+    ctx.arc(1, -13, 1.6, 0, Math.PI * 2);
+    ctx.arc(6, -9, 1.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Bicchiere trasparente a trapezio
+    ctx.fillStyle = 'rgba(200, 240, 255, 0.92)';
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(-12.5, -5);
+    ctx.lineTo(12.5, -5);
+    ctx.lineTo(8.5, 16);
+    ctx.lineTo(-8.5, 16);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Fascia rossa/oro sul bicchiere (stile chiosco catanese)
+    ctx.fillStyle = '#ffcc00';
+    ctx.fillRect(-10.2, 1, 20.4, 5.5);
+    ctx.fillStyle = '#d92638';
+    ctx.fillRect(-9.4, 6.5, 18.8, 3.5);
+
+    // Riflesso verticale sul bicchiere
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-6, -2);
+    ctx.lineTo(-4.5, 13);
+    ctx.stroke();
+  }
+
+  function drawPatatineProjectile() {
+    // Alone dorato da frittura calda
+    const grad = ctx.createRadialGradient(0, 0, 4, 0, 0, 30);
+    grad.addColorStop(0, 'rgba(255, 243, 166, 0.58)');
+    grad.addColorStop(0.55, 'rgba(255, 203, 46, 0.30)');
+    grad.addColorStop(1, 'rgba(255, 180, 0, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath(); ctx.arc(0, 0, 30, 0, Math.PI * 2); ctx.fill();
+
+    // Ventaglio di 5 patatine fritte dorate croccanti
+    const fries = [
+      { x: -7, y: -15, a: -0.34, h: 20 },
+      { x: -3, y: -18, a: -0.16, h: 23 },
+      { x:  1, y: -20, a:  0.02, h: 24 },
+      { x:  5, y: -17, a:  0.20, h: 22 },
+      { x:  9, y: -14, a:  0.38, h: 19 }
+    ];
+    for (const fr of fries) {
+      ctx.save();
+      ctx.translate(fr.x, fr.y + fr.h / 2);
+      ctx.rotate(fr.a);
+      ctx.fillStyle = '#ffd43b';
+      ctx.strokeStyle = '#111';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(-2.6, -fr.h / 2, 5.2, fr.h, 1.5);
+      ctx.fill();
+      ctx.stroke();
+      // Lato dorato leggermente tostato
+      ctx.fillStyle = '#e69b00';
+      ctx.fillRect(0.2, -fr.h / 2 + 1.5, 1.8, fr.h - 3);
+      ctx.restore();
+    }
+
+    // Cono / scatolina rossa classica da fast-food
+    ctx.fillStyle = '#d92638';
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(-12, -3);
+    ctx.quadraticCurveTo(0, 1.5, 12, -3);
+    ctx.lineTo(8.5, 15);
+    ctx.lineTo(-8.5, 15);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Dettaglio "M"/arco giallo stile street
+    ctx.strokeStyle = '#ffcc00';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(-5, 9);
+    ctx.quadraticCurveTo(-2.5, 2, 0, 7);
+    ctx.quadraticCurveTo(2.5, 2, 5, 9);
+    ctx.stroke();
+  }
+
   function drawProjectiles() {
     for (const p of projectiles) {
       const sx = p.x - cameraX;
@@ -1912,6 +2432,22 @@
         ctx.scale(pulse, pulse);
         ctx.rotate(gameTime * 7 * dir);
         drawVirusProjectile();
+      } else if (p.kind === 'impronta') {
+        const pulse = 1 + Math.sin(gameTime * 20) * 0.09;
+        ctx.scale(dir * pulse, pulse);
+        ctx.rotate(Math.sin(gameTime * 14) * 0.14);
+        drawImprontaProjectile();
+      } else if (p.kind === 'rana') {
+        ctx.translate(0, Math.sin(gameTime * 22) * 5);
+        ctx.scale(dir, 1);
+        ctx.rotate(Math.cos(gameTime * 22) * 0.14);
+        drawRanaProjectile();
+      } else if (p.kind === 'granita') {
+        ctx.rotate(gameTime * 10 * dir);
+        drawGranitaProjectile();
+      } else if (p.kind === 'patatine') {
+        ctx.rotate(gameTime * 13 * dir);
+        drawPatatineProjectile();
       } else {
         ctx.scale(dir, 1);
         ctx.rotate(Math.sin(gameTime * 42) * 0.09);
