@@ -1001,12 +1001,13 @@
   let bannerText = '';
   let bannerSub = '';
   let cameraX = (STAGE_W - W) / 2;
-  // Zoom della scena: 1.2x sui telefoni, 1.1x sul PC (valori scelti dopo prova).
+  // Zoom della scena: 1.26x sui telefoni, 1.1x sul PC (valori scelti dopo prova).
   // ?zoom=N (1..1.6) lo forza per le prove, ?zoom=1 lo disattiva.
   const ZOOM_PARAM = parseFloat(new URLSearchParams(location.search).get('zoom'));
-  const TOUCH_ZOOM = 1.2;
+  const TOUCH_ZOOM = 1.26;
   const DESKTOP_ZOOM = 1.1;
   let sceneZoom = 1;
+  let sceneLift = 0;
 
   // Game-feel: trauma shake, hit-stop, K.O. slow-mo & flash (real-time decoupled)
   let hitStopUntil = 0;
@@ -4317,19 +4318,30 @@
     // Si riduce da solo quando i lottatori si allontanano, così restano entrambi inquadrati.
     const zoomMax = Math.min(1.6, Math.max(1, ZOOM_PARAM || (isTouchDevice ? TOUCH_ZOOM : DESKTOP_ZOOM)));
     let _z = 1;
+    // Nei salti la telecamera sale un poco (fino a ZOOM_LIFT_MAX px) e, se serve, lo zoom cala,
+    // così la testa di chi salta resta sempre dentro lo schermo.
+    const zfy = GROUND_Y + 22;
+    const ZOOM_LIFT_MAX = 40, ZOOM_TOP_SAFE = 20;
+    const topHeadY = fighters.length === 2 ? Math.min(fighters[0].y, fighters[1].y) - 195 : GROUND_Y - 195;
     if (zoomMax > 1 && fighters.length === 2) {
       const dist = Math.abs(fighters[1].x - fighters[0].x);
-      const target = Math.max(1, Math.min(zoomMax, (W * 0.9) / (dist + 240)));
-      sceneZoom += (target - sceneZoom) * Math.min(1, realDt * 5);
+      let target = Math.max(1, Math.min(zoomMax, (W * 0.9) / (dist + 240)));
+      const zFit = (zfy + ZOOM_LIFT_MAX - ZOOM_TOP_SAFE) / Math.max(1, zfy - topHeadY);
+      target = Math.max(1, Math.min(target, zFit));
+      sceneZoom += (target - sceneZoom) * Math.min(1, realDt * (target < sceneZoom ? 9 : 5));
       _z = sceneZoom;
     }
     if (_z > 1.001) {
       const fx = (fighters[0].x + fighters[1].x) / 2 - cameraX;
-      const fy = GROUND_Y + 22;
+      const fy = zfy;
+      const needLift = Math.max(0, Math.min(ZOOM_LIFT_MAX, ZOOM_TOP_SAFE - (fy + (topHeadY - fy) * _z)));
+      sceneLift += (needLift - sceneLift) * Math.min(1, realDt * (needLift > sceneLift ? 14 : 6));
       ctx.save();
+      ctx.translate(0, sceneLift);
       ctx.translate(fx, fy); ctx.scale(_z, _z); ctx.translate(-fx, -fy);
     } else {
       _z = 1;
+      sceneLift = 0;
     }
     drawArena();
     if (fighters.length === 2) {
