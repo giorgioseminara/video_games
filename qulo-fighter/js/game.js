@@ -80,7 +80,7 @@
       projCore: '#fff7b2',
       headFacing: -1,
       headAxisDeg: -14.5,
-      chinU: 0.55,
+      chinU: 0.59,
       chinV: 0.779
     }),
     calonno_3: makeRosterEntry('calonno_3', 'calonno', {
@@ -127,6 +127,7 @@
       accessories: ['chain'],
       headFacing: -1,
       headAxisDeg: -5,
+      headScale: 1.10,
       chinU: 0.60,
       chinV: 0.71,
       portraitScale: 1.14
@@ -1623,6 +1624,7 @@
     let headTilt = 0;
     let bob = f.state === 'idle' && !inAir ? Math.sin(gameTime * 7.5 + f.slot * 1.4) * 3.5 :
               f.state === 'walk' && !inAir ? Math.abs(Math.sin(gameTime * 14)) * -6 : 0;
+    const breath = (f.state === 'idle' && !inAir) ? Math.sin(gameTime * 3.8 + f.slot * 1.4) : 0;
     let walkCycle = f.state === 'walk' && !inAir ? Math.sin(gameTime * 14) : 0;
     let guardBob = Math.sin(gameTime * 7.5 + f.slot * 1.4) * 2.5;
     let punchExt = 0, kickExt = 0, upperExt = 0, specExt = 0;
@@ -1694,9 +1696,98 @@
       ctx.restore();
     };
 
-    const drawArm = (sx0, sy0, ex, ey, hx, hy, fistSize, highlight) => {
-      // Upper arm (jersey sleeve)
-      drawSeg(sx0, sy0, ex, ey, 12, c.jersey);
+    const drawArm = (sx0, sy0, ex, ey, hx, hy, fistSize, highlight, isFront) => {
+      const dx = ex - sx0;
+      const dy = ey - sy0;
+      const len = Math.hypot(dx, dy) || 1;
+      const ux = dx / len;
+      const uy = dy / len;
+      const nx = -uy;
+      const ny = ux;
+
+      // Short t-shirt sleeve covers ~70% of upper arm; lower bicep + elbow are skin
+      const slvFrac = 0.70;
+      const mx = sx0 + dx * slvFrac;
+      const my = sy0 + dy * slvFrac;
+
+      // Lower upper-arm (skin emerging from sleeve to elbow)
+      drawSeg(mx, my, ex, ey, 11, c.skin);
+
+      // Jersey sleeve: tapered quad blended cleanly into shoulder (no black cap on chest)
+      const r0 = isFront ? 7.4 : 6.6;
+      const r1 = 6.4;
+      const sAx = sx0 + nx * r0, sAy = sy0 + ny * r0;
+      const sBx = sx0 - nx * r0, sBy = sy0 - ny * r0;
+      const cAx = mx + nx * r1,  cAy = my + ny * r1;
+      const cBx = mx - nx * r1,  cBy = my - ny * r1;
+
+      ctx.save();
+      ctx.beginPath();
+      if (isFront) {
+        // Soft shoulder fill tucked into torso without an outline around the shoulder end
+        ctx.moveTo(sAx, sAy);
+        ctx.quadraticCurveTo(sx0 - ux * 4.5, sy0 - uy * 4.5, sBx, sBy);
+        ctx.lineTo(cBx, cBy);
+        ctx.quadraticCurveTo(mx + ux * 2.2, my + uy * 2.2, cAx, cAy);
+        ctx.closePath();
+      } else {
+        ctx.moveTo(sAx, sAy);
+        ctx.lineTo(cAx, cAy);
+        ctx.quadraticCurveTo(mx + ux * 2.2, my + uy * 2.2, cBx, cBy);
+        ctx.lineTo(sBx, sBy);
+        ctx.closePath();
+      }
+      ctx.fillStyle = c.jersey;
+      ctx.fill();
+
+      // Subtle bold sleeve shading (readable on phone)
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.20)';
+      ctx.beginPath();
+      ctx.moveTo(sx0, sy0);
+      ctx.lineTo(mx, my);
+      ctx.lineTo(cAx, cAy);
+      ctx.lineTo(sAx, sAy);
+      ctx.closePath();
+      ctx.fill();
+      if (f.flashTimer > 0) {
+        ctx.fillStyle = 'rgba(255,255,255,0.52)';
+        ctx.fillRect(Math.min(sx0, mx) - 14, Math.min(sy0, my) - 14, Math.abs(mx - sx0) + 28, Math.abs(my - sy0) + 28);
+      }
+      ctx.restore();
+
+      // Sleeve outline (>= 2.5px): outer edge + cuff + armpit edge, leaving shoulder seam open on front arm
+      ctx.strokeStyle = '#111';
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      if (isFront) {
+        // Determine which side (A or B) is inner/chest vs outer/deltoid relative to torso center (0, shY + 18)
+        const distA = Math.hypot(sAx - 0, sAy - (shY + 18));
+        const distB = Math.hypot(sBx - 0, sBy - (shY + 18));
+        const aIsInner = distA < distB;
+        const innerT = 0.22;
+        const startAx = aIsInner ? sAx + (cAx - sAx) * innerT : sAx;
+        const startAy = aIsInner ? sAy + (cAy - sAy) * innerT : sAy;
+        const startBx = aIsInner ? sBx : sBx + (cBx - sBx) * innerT;
+        const startBy = aIsInner ? sBy : sBy + (cBy - sBy) * innerT;
+        ctx.beginPath();
+        ctx.moveTo(startAx, startAy);
+        ctx.lineTo(cAx, cAy);
+        ctx.quadraticCurveTo(mx + ux * 2.2, my + uy * 2.2, cBx, cBy);
+        ctx.lineTo(startBx, startBy);
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        ctx.moveTo(sAx, sAy);
+        ctx.lineTo(cAx, cAy);
+        ctx.quadraticCurveTo(mx + ux * 2.2, my + uy * 2.2, cBx, cBy);
+        ctx.lineTo(sBx, sBy);
+        ctx.stroke();
+      }
+      ctx.restore();
+
       // Forearm (skin)
       drawSeg(ex, ey, hx, hy, 10.5, c.skin);
       // Wrist tape
@@ -1829,15 +1920,25 @@
     }
     ctx.restore();
 
-    // --- ATHLETIC TAPERED TORSO (~58px shoulders, U-neck scoop over real neck, crisp comic outline) ---
+    // --- ORGANIC 3/4 ATHLETIC TORSO (rounded shoulders, trapezius, tapered waist, idle breath ±1px) ---
+    const bFront = breath * 1.0;
+    const bBack = breath * 0.6;
+    const bLift = breath * 0.5;
     const traceTorso = () => {
       ctx.beginPath();
-      ctx.moveTo(-29, shY - 2);
-      ctx.lineTo(-12, shY - 3);
-      ctx.bezierCurveTo(-6, shY + 9, 6, shY + 9, 12, shY - 3);
-      ctx.lineTo(29, shY - 2);
-      ctx.lineTo(22, hipY + 2);
-      ctx.quadraticCurveTo(0, hipY + 7, -22, hipY + 2);
+      // U-neck scoop anchored to neck pivot (unchanged attachment for headAxisDeg/chinU/chinV)
+      ctx.moveTo(-11, shY - 3);
+      ctx.bezierCurveTo(-5, shY + 9, 7, shY + 9, 12, shY - 3);
+      // Front trapezius -> rounded front deltoid (slight 3/4 fuller front chest)
+      ctx.bezierCurveTo(18, shY - 3 - bLift * 0.7, 26 + bFront * 0.6, shY - 1 - bLift, 28 + bFront, shY + 9);
+      // Front chest/ribcage tapering organically to waist
+      ctx.bezierCurveTo(29 + bFront, shY + 22, 24 + bFront * 0.3, hipY - 12, 21, hipY + 2);
+      // Shirt hem draped over shorts waistband (subtle 3/4 bias)
+      ctx.quadraticCurveTo(2, hipY + 8, -21, hipY + 2);
+      // Rear waist -> dorsal/lat curve -> rounded rear shoulder
+      ctx.bezierCurveTo(-23, hipY - 14, -27.5 - bBack, shY + 22, -26.5 - bBack, shY + 8);
+      // Rear rounded deltoid -> rear trapezius back to neck
+      ctx.bezierCurveTo(-25 - bBack * 0.7, shY - 1 - bLift, -17, shY - 3 - bLift * 0.6, -11, shY - 3);
       ctx.closePath();
     };
 
@@ -1846,22 +1947,72 @@
     ctx.fillStyle = c.jersey;
     ctx.fill();
 
-    // Clip jersey details & cel-shading inside torso
+    // Clip jersey details & curved cel-shading inside torso
     ctx.save();
     ctx.clip();
-    // Cel-shaded back shadow band
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
-    ctx.fillRect(-31, shY - 10, 20, hipY - shY + 24);
-    // Horizontal chest stripe
+    // Horizontal chest stripe (curved slightly to wrap around 3/4 ribcage)
     ctx.fillStyle = c.jerseyDark;
-    ctx.fillRect(-31, shY + 15, 62, 12);
-    // Accent bar / captain detail
+    ctx.beginPath();
+    ctx.moveTo(-34, shY + 16);
+    ctx.quadraticCurveTo(2, shY + 19, 34, shY + 16);
+    ctx.lineTo(34, shY + 28);
+    ctx.quadraticCurveTo(2, shY + 31, -34, shY + 28);
+    ctx.closePath();
+    ctx.fill();
+    // Accent bar (shifted +2px forward for 3/4 chest centerline)
     ctx.fillStyle = c.accent;
-    ctx.fillRect(-12, shY + 32, 24, 5);
+    ctx.beginPath();
+    ctx.moveTo(-10, shY + 33);
+    ctx.quadraticCurveTo(2, shY + 34.5, 14, shY + 33);
+    ctx.lineTo(14, shY + 38.5);
+    ctx.quadraticCurveTo(2, shY + 40, -10, shY + 38.5);
+    ctx.closePath();
+    ctx.fill();
+
+    // Curved back shadow band (replaces flat rectangle; follows 3/4 dorsal & waist contour)
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.26)';
+    ctx.beginPath();
+    ctx.moveTo(-11, shY - 8);
+    ctx.bezierCurveTo(-7, shY + 14, -12, shY + 38, -9, hipY + 12);
+    ctx.lineTo(-36, hipY + 12);
+    ctx.lineTo(-36, shY - 8);
+    ctx.closePath();
+    ctx.fill();
+
+    // Curved lower-torso / hem shadow band for 3D volume
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.16)';
+    ctx.beginPath();
+    ctx.moveTo(-26, hipY - 9);
+    ctx.quadraticCurveTo(3, hipY - 2, 28, hipY - 9);
+    ctx.lineTo(28, hipY + 12);
+    ctx.lineTo(-26, hipY + 12);
+    ctx.closePath();
+    ctx.fill();
+
+    // Bold neck cast shadow below U-neck scoop (grounds head onto jersey)
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+    ctx.beginPath();
+    ctx.moveTo(-13, shY - 3);
+    ctx.bezierCurveTo(-5, shY + 14, 7, shY + 14, 14, shY - 3);
+    ctx.lineTo(14, shY - 8);
+    ctx.lineTo(-13, shY - 8);
+    ctx.closePath();
+    ctx.fill();
+
+    // Curved front rim highlight along front shoulder & chest edge
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.20)';
+    ctx.beginPath();
+    ctx.moveTo(13, shY - 5);
+    ctx.bezierCurveTo(24, shY - 2, 31 + bFront, shY + 10, 29 + bFront, shY + 34);
+    ctx.lineTo(22 + bFront, shY + 34);
+    ctx.bezierCurveTo(23 + bFront, shY + 14, 18, shY + 2, 11, shY - 1);
+    ctx.closePath();
+    ctx.fill();
+
     // Hit flash on torso
     if (f.flashTimer > 0) {
       ctx.fillStyle = 'rgba(255,255,255,0.52)';
-      ctx.fillRect(-32, shY - 10, 64, hipY - shY + 24);
+      ctx.fillRect(-34, shY - 12, 68, hipY - shY + 26);
     }
     ctx.restore();
 
@@ -1877,13 +2028,13 @@
       ctx.strokeStyle = '#ffd43b';
       ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.arc(0, shY + 5, 11, 0.15, Math.PI - 0.15);
+      ctx.arc(0.5, shY + 5, 11, 0.15, Math.PI - 0.15);
       ctx.stroke();
     }
 
-    // --- FRONT ARM (2-segment, anchored to wider shoulder x=+19 + Motion Arcs) ---
+    // --- FRONT ARM (2-segment, blended into rounded front shoulder + Motion Arcs) ---
     if (blockPose) {
-      drawArm(19, shY + 9, 27, shY + 18, 30, shY - 10, 9.5, true);
+      drawArm(19, shY + 9, 27, shY + 18, 30, shY - 10, 9.5, true, true);
     } else if (upperExt > 0.15) {
       const uReach = upperExt * 56;
       if (inActive) {
@@ -1902,10 +2053,10 @@
         ctx.stroke();
         ctx.restore();
       }
-      drawArm(19, shY + 9, 29, shY - 4 - uReach * 0.45, 26, shY - 18 - uReach, 10.5, true);
+      drawArm(19, shY + 9, 29, shY - 4 - uReach * 0.45, 26, shY - 18 - uReach, 10.5, true, true);
     } else if (specExt > 0.15) {
       const sReach = specExt * 38;
-      drawArm(19, shY + 9, 27 + sReach * 0.45, shY + 18, 33 + sReach, shY + 9, 10, true);
+      drawArm(19, shY + 9, 27 + sReach * 0.45, shY + 18, 33 + sReach, shY + 9, 10, true, true);
       // Energy charge glow between palms
       ctx.save();
       const eg = ctx.createRadialGradient(39 + sReach, shY + 7, 2, 39 + sReach, shY + 7, 22 * specExt);
@@ -1930,10 +2081,10 @@
         ctx.fill();
         ctx.restore();
       }
-      drawArm(19, shY + 9, 27 + pReach * 0.45, shY + 11, 35 + pReach, shY + 7, 10.5, true);
+      drawArm(19, shY + 9, 27 + pReach * 0.45, shY + 11, 35 + pReach, shY + 7, 10.5, true, true);
     } else {
       // Fighting stance front guard
-      drawArm(19, shY + 9, 25 + walkCycle * 5, shY + 30, 34 - walkCycle * 4, shY + 12 + guardBob, 9, false);
+      drawArm(19, shY + 9, 25 + walkCycle * 5, shY + 30, 34 - walkCycle * 4, shY + 12 + guardBob, 9, false, true);
     }
 
     // Orbiting K.O. stars above head (same neck pivot + squash compensation!)
