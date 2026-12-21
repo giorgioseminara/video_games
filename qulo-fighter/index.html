@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="it">
 <head>
+  <link rel="preload" href="assets/fonts/anton-latin.woff2" as="font" type="font/woff2" crossorigin>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#0c0b14" />
@@ -19,11 +20,16 @@
       --green: #2ecc51;
       --text: #f5f5f7;
     }
+    @font-face {
+      font-family: 'Anton';
+      src: url('assets/fonts/anton-latin.woff2') format('woff2');
+      font-weight: 100 900; font-style: normal; font-display: swap;
+    }
     * { box-sizing: border-box; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
     html, body {
       margin: 0; padding: 0; width: 100%; height: 100dvh;
       background: var(--bg); color: var(--text);
-      font-family: 'Impact', 'Arial Black', system-ui, sans-serif;
+      font-family: 'Anton', 'Impact', 'Arial Black', system-ui, sans-serif;
       overflow: hidden;
       touch-action: none;
       overscroll-behavior: none;
@@ -123,7 +129,7 @@
     /* Logo a due piani: "PIAZZALE QULO" piccolo tra due filetti, "FIGHTER" grande */
     .logo-kicker {
       display: flex; align-items: center; gap: 12px;
-      font-family: 'Impact', 'Arial Black', sans-serif;
+      font-family: 'Anton', 'Impact', 'Arial Black', sans-serif;
       font-size: clamp(16px, 3.4vw, 34px); letter-spacing: clamp(3px, 0.9vw, 9px);
       color: #fff; text-shadow: 0 3px 0 #4a0d00, 0 6px 14px rgba(0,0,0,0.8);
       margin-bottom: -2px;
@@ -143,7 +149,7 @@
       display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-bottom: 14px;
     }
     .arcade-btn {
-      font-family: 'Impact', 'Arial Black', sans-serif;
+      font-family: 'Anton', 'Impact', 'Arial Black', sans-serif;
       font-size: clamp(14px, 2vw, 20px);
       letter-spacing: 1.5px; padding: 10px 22px;
       border: 2px solid #fff; border-radius: 6px; cursor: pointer;
@@ -174,7 +180,7 @@
       font-family: system-ui, sans-serif;
     }
     .lobby-card h2 {
-      font-family: 'Impact', 'Arial Black', sans-serif;
+      font-family: 'Anton', 'Impact', 'Arial Black', sans-serif;
       color: var(--gold); margin: 0 0 10px; letter-spacing: 1.5px; font-size: 24px;
     }
     .room-code {
@@ -217,12 +223,12 @@
     .fp-slot.p1 { color: #5ef27c; }
     .fp-slot.p2 { color: #ff6b78; }
     .fp-name {
-      font-family: 'Impact', 'Arial Black', sans-serif; font-size: clamp(16px, 2.2vw, 22px);
+      font-family: 'Anton', 'Impact', 'Arial Black', sans-serif; font-size: clamp(16px, 2.2vw, 22px);
       letter-spacing: 1px; color: #fff; line-height: 1.1;
     }
     .fp-spec { font-size: 11px; color: #ffd966; font-weight: 700; margin-top: 2px; }
     .vs-badge {
-      font-family: 'Impact', 'Arial Black', sans-serif; font-size: clamp(22px, 3vw, 34px);
+      font-family: 'Anton', 'Impact', 'Arial Black', sans-serif; font-size: clamp(22px, 3vw, 34px);
       color: var(--gold); text-shadow: 0 3px 0 #4a0d00; letter-spacing: 2px;
     }
     .roster-grid {
@@ -246,7 +252,7 @@
     }
     .roster-card canvas { width: 100%; height: 100%; display: block; }
     .roster-card .rc-name {
-      font-family: 'Impact', 'Arial Black', sans-serif; font-size: 13px;
+      font-family: 'Anton', 'Impact', 'Arial Black', sans-serif; font-size: 13px;
       color: #fff; letter-spacing: 0.6px;
     }
     .roster-card .rc-team { font-size: 9px; color: #bbb; font-weight: 700; }
@@ -309,7 +315,7 @@
       position: absolute;
       width: 56px; height: 56px; border-radius: 50%;
       border: 2px solid rgba(255,255,255,0.55);
-      color: #fff; font-family: 'Impact', 'Arial Black', sans-serif;
+      color: #fff; font-family: 'Anton', 'Impact', 'Arial Black', sans-serif;
       font-weight: 900; font-size: 14px; letter-spacing: 0.6px;
       display: flex; align-items: center; justify-content: center;
       touch-action: none;
@@ -346,7 +352,7 @@
     }
     .pause-btn {
       min-height: 44px; width: 100%;
-      font-family: 'Impact', 'Arial Black', sans-serif; font-size: 16px; letter-spacing: 1.2px;
+      font-family: 'Anton', 'Impact', 'Arial Black', sans-serif; font-size: 16px; letter-spacing: 1.2px;
       border: 2px solid rgba(255,255,255,0.45); border-radius: 6px;
       background: rgba(34, 30, 56, 0.95); color: #fff; cursor: pointer;
     }
@@ -591,6 +597,6 @@
   <script src="js/heads.js?v=19"></script>
   <script src="js/arena.js"></script>
   <script src="js/net-config.js?v=1"></script>
-  <script src="js/game.js?v=55"></script>
+  <script src="js/game.js?v=56"></script>
 </body>
 </html>

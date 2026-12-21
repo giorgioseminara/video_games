@@ -50,7 +50,7 @@
   };
 
   function makeRosterEntry(id, teamKey, overrides) {
-    return Object.assign({ id, teamKey, accessories: [] }, TEAMS[teamKey], overrides);
+    return Object.assign({ id, teamKey, torsoStyle: 'tshirt', accessories: [] }, TEAMS[teamKey], overrides);
   }
 
   const ROSTER = {
@@ -60,7 +60,8 @@
       projKind: 'blatta',
       projColor: '#7acc3d',
       projCore: '#d8ff99',
-      accessories: ['chain'],
+      kitNumber: 11,
+      accessories: ['chain', 'armband'],
       headFacing: 1,
       // Allineamento del viso nel PNG (coordinate dell'immagine originale, non specchiata):
       // headAxisDeg = inclinazione dell'asse fronte-mento (+ = cima verso destra), misurata su occhi e mento;
@@ -78,6 +79,8 @@
       projKind: 'banana',
       projColor: '#ffe135',
       projCore: '#fff7b2',
+      kitNumber: 3,
+      accessories: ['armband'],
       headFacing: -1,
       headAxisDeg: -14.5,
       chinU: 0.59,
@@ -89,6 +92,8 @@
       projKind: 'cavallino',
       projColor: '#f5b041',
       projCore: '#fff0c2',
+      torsoStyle: 'layered_tee',
+      kitNumber: 4,
       accessories: ['chain'],
       headFacing: -1,
       headAxisDeg: 0,
@@ -101,6 +106,7 @@
       projKind: 'virus',
       projColor: '#39e65c',
       projCore: '#d9ff66',
+      torsoStyle: 'hoodie',
       headFacing: 1,
       headAxisDeg: 6,
       chinU: 0.38,
@@ -113,6 +119,7 @@
       projKind: 'impronta',
       projColor: '#b366ff',
       projCore: '#ffe6ff',
+      torsoStyle: 'trackjacket',
       headFacing: 1,
       headAxisDeg: 6,
       chinU: 0.45,
@@ -124,6 +131,8 @@
       projKind: 'rana',
       projColor: '#58d64a',
       projCore: '#d4ff9c',
+      torsoStyle: 'chevron_kit',
+      kitNumber: 0,
       accessories: ['chain'],
       headFacing: -1,
       headAxisDeg: -5,
@@ -138,6 +147,8 @@
       projKind: 'granita',
       projColor: '#7be0ff',
       projCore: '#ffffff',
+      kitNumber: 8,
+      wideCollar: true,
       headFacing: 1,
       headAxisDeg: 12,
       chinU: 0.46,
@@ -150,6 +161,7 @@
       projKind: 'patatine',
       projColor: '#ffcb2e',
       projCore: '#fff3a6',
+      kitNumber: 23,
       jumpSfx: 'jump_molla',
       headFacing: -1,
       headAxisDeg: -5,
@@ -163,6 +175,8 @@
       projKind: 'parrucca',
       projColor: '#e6b85c',
       projCore: '#fff3c4',
+      torsoStyle: 'polo_kit',
+      kitNumber: 5,
       headFacing: 1,
       headAxisDeg: 6,
       chinU: 0.42,
@@ -174,6 +188,7 @@
       projKind: 'scarpa',
       projColor: '#ff7847',
       projCore: '#ffe0c2',
+      torsoStyle: 'hoodie',
       headFacing: -1,
       headScale: 1.30,
       portraitScale: 1.20,
@@ -1696,7 +1711,12 @@
       ctx.restore();
     };
 
-    const drawArm = (sx0, sy0, ex, ey, hx, hy, fistSize, highlight, isFront) => {
+    const torsoStyle = c.torsoStyle || 'tshirt';
+    const sleeveMode = (torsoStyle === 'hoodie' || torsoStyle === 'trackjacket') ? 'long' : 'short';
+    const hasArmband = !!(c.accessories && c.accessories.includes('armband'));
+
+    const drawArm = (sx0, sy0, ex, ey, hx, hy, fistSize, highlight, isFront, slvMode) => {
+      const longSlv = (slvMode || sleeveMode) === 'long';
       const dx = ex - sx0;
       const dy = ey - sy0;
       const len = Math.hypot(dx, dy) || 1;
@@ -1705,17 +1725,19 @@
       const nx = -uy;
       const ny = ux;
 
-      // Short t-shirt sleeve covers ~70% of upper arm; lower bicep + elbow are skin
-      const slvFrac = 0.70;
+      // Short sleeve covers ~70% of upper arm; long sleeve covers full upper arm + forearm with ribbed cuff
+      const slvFrac = longSlv ? 1.0 : 0.70;
       const mx = sx0 + dx * slvFrac;
       const my = sy0 + dy * slvFrac;
 
-      // Lower upper-arm (skin emerging from sleeve to elbow)
-      drawSeg(mx, my, ex, ey, 11, c.skin);
+      // Lower upper-arm (skin emerging from short sleeve to elbow)
+      if (!longSlv) {
+        drawSeg(mx, my, ex, ey, 11, c.skin);
+      }
 
       // Jersey sleeve: tapered quad blended cleanly into shoulder (no black cap on chest)
       const r0 = isFront ? 7.4 : 6.6;
-      const r1 = 6.4;
+      const r1 = longSlv ? 6.2 : 6.4;
       const sAx = sx0 + nx * r0, sAy = sy0 + ny * r0;
       const sBx = sx0 - nx * r0, sBy = sy0 - ny * r0;
       const cAx = mx + nx * r1,  cAy = my + ny * r1;
@@ -1728,21 +1750,77 @@
         ctx.moveTo(sAx, sAy);
         ctx.quadraticCurveTo(sx0 - ux * 4.5, sy0 - uy * 4.5, sBx, sBy);
         ctx.lineTo(cBx, cBy);
-        ctx.quadraticCurveTo(mx + ux * 2.2, my + uy * 2.2, cAx, cAy);
+        ctx.quadraticCurveTo(mx + ux * (longSlv ? 5.0 : 2.2), my + uy * (longSlv ? 5.0 : 2.2), cAx, cAy);
         ctx.closePath();
       } else {
         ctx.moveTo(sAx, sAy);
         ctx.lineTo(cAx, cAy);
-        ctx.quadraticCurveTo(mx + ux * 2.2, my + uy * 2.2, cBx, cBy);
+        ctx.quadraticCurveTo(mx + ux * (longSlv ? 5.0 : 2.2), my + uy * (longSlv ? 5.0 : 2.2), cBx, cBy);
         ctx.lineTo(sBx, sBy);
         ctx.closePath();
       }
       ctx.fillStyle = c.jersey;
       ctx.fill();
 
-      // Subtle bold sleeve shading (readable on phone)
+      // Sleeve interior details & shading (clipped to sleeve)
       ctx.save();
       ctx.clip();
+      // Calcetto jersey contrast cuff trim on short sleeves (tshirt, polo_kit, chevron_kit, layered_tee)
+      if (!longSlv && (torsoStyle === 'tshirt' || torsoStyle === 'polo_kit' || torsoStyle === 'chevron_kit' || torsoStyle === 'layered_tee')) {
+        const trimT = (torsoStyle === 'chevron_kit' || torsoStyle === 'layered_tee') ? 0.68 : 0.72;
+        const trX = sx0 + (mx - sx0) * trimT;
+        const trY = sy0 + (my - sy0) * trimT;
+        const padW = r0 + 4;
+        ctx.fillStyle = (torsoStyle === 'layered_tee') ? c.jerseyDark : c.accent;
+        ctx.beginPath();
+        ctx.moveTo(trX + nx * padW, trY + ny * padW);
+        ctx.lineTo(mx + ux * 6 + nx * padW, my + uy * 6 + ny * padW);
+        ctx.lineTo(mx + ux * 6 - nx * padW, my + uy * 6 - ny * padW);
+        ctx.lineTo(trX - nx * padW, trY - ny * padW);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = (torsoStyle === 'layered_tee') ? '#f4f4f8' : '#111';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(trX + nx * padW, trY + ny * padW);
+        ctx.lineTo(trX - nx * padW, trY - ny * padW);
+        ctx.stroke();
+        if (torsoStyle === 'chevron_kit') {
+          // Bicolor dark stripe above yellow cuff trim for Praffè
+          const darkT = 0.50;
+          const dX = sx0 + (mx - sx0) * darkT;
+          const dY = sy0 + (my - sy0) * darkT;
+          ctx.fillStyle = c.jerseyDark;
+          ctx.beginPath();
+          ctx.moveTo(dX + nx * padW, dY + ny * padW);
+          ctx.lineTo(trX + nx * padW, trY + ny * padW);
+          ctx.lineTo(trX - nx * padW, trY - ny * padW);
+          ctx.lineTo(dX - nx * padW, dY - ny * padW);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = '#111';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.moveTo(trX + nx * padW, trY + ny * padW);
+          ctx.lineTo(trX - nx * padW, trY - ny * padW);
+          ctx.stroke();
+        }
+      }
+      // Trackjacket white twin stripe along outer upper sleeve
+      if (torsoStyle === 'trackjacket' && longSlv) {
+        const distA = Math.hypot(sAx - 0, sAy - (shY + 18));
+        const distB = Math.hypot(sBx - 0, sBy - (shY + 18));
+        const outSign = distA > distB ? 1 : -1;
+        ctx.strokeStyle = '#f4f4f8';
+        ctx.lineWidth = 2.5;
+        ctx.lineCap = 'butt';
+        for (const off of [2.1, 5.2]) {
+          ctx.beginPath();
+          ctx.moveTo(sx0 + nx * outSign * off, sy0 + ny * outSign * off);
+          ctx.lineTo(mx + nx * outSign * (off * 0.9), my + ny * outSign * (off * 0.9));
+          ctx.stroke();
+        }
+      }
       ctx.fillStyle = 'rgba(0, 0, 0, 0.20)';
       ctx.beginPath();
       ctx.moveTo(sx0, sy0);
@@ -1775,25 +1853,85 @@
         ctx.beginPath();
         ctx.moveTo(startAx, startAy);
         ctx.lineTo(cAx, cAy);
-        ctx.quadraticCurveTo(mx + ux * 2.2, my + uy * 2.2, cBx, cBy);
+        ctx.quadraticCurveTo(mx + ux * (longSlv ? 5.0 : 2.2), my + uy * (longSlv ? 5.0 : 2.2), cBx, cBy);
         ctx.lineTo(startBx, startBy);
         ctx.stroke();
       } else {
         ctx.beginPath();
         ctx.moveTo(sAx, sAy);
         ctx.lineTo(cAx, cAy);
-        ctx.quadraticCurveTo(mx + ux * 2.2, my + uy * 2.2, cBx, cBy);
+        ctx.quadraticCurveTo(mx + ux * (longSlv ? 5.0 : 2.2), my + uy * (longSlv ? 5.0 : 2.2), cBx, cBy);
         ctx.lineTo(sBx, sBy);
         ctx.stroke();
       }
       ctx.restore();
 
-      // Forearm (skin)
-      drawSeg(ex, ey, hx, hy, 10.5, c.skin);
-      // Wrist tape
-      const wx = ex + (hx - ex) * 0.72;
-      const wy = ey + (hy - ey) * 0.72;
-      drawSeg(wx, wy, hx, hy, 11, c.accent);
+      // Bold Captain Armband wrapped OVER the front sleeve (vivid contrast + 2.6px border + upright "C")
+      if (hasArmband && isFront && !longSlv) {
+        const slvLen = len * slvFrac;
+        const midD = slvLen * 0.56;
+        const halfH = Math.min(slvLen * 0.36, 5.2);
+        const a0x = sx0 + ux * (midD - halfH), a0y = sy0 + uy * (midD - halfH);
+        const a1x = sx0 + ux * (midD + halfH), a1y = sy0 + uy * (midD + halfH);
+        const bandW = r0 + 0.9;
+        // High contrast against both jersey and trim: white on green Fauni, gold on red Calonno
+        const bandColor = c.teamKey === 'fauni' ? '#ffffff' : '#ffd43b';
+        ctx.save();
+        ctx.fillStyle = bandColor;
+        ctx.strokeStyle = '#111';
+        ctx.lineWidth = 2.6;
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(a0x + nx * bandW, a0y + ny * bandW);
+        ctx.lineTo(a1x + nx * bandW, a1y + ny * bandW);
+        ctx.lineTo(a1x - nx * bandW, a1y - ny * bandW);
+        ctx.lineTo(a0x - nx * bandW, a0y - ny * bandW);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Bold upright "C" centered on armband (un-mirrored for facing=-1)
+        const cxB = sx0 + ux * midD;
+        const cyB = sy0 + uy * midD;
+        ctx.translate(cxB, cyB);
+        if (dir < 0) ctx.scale(-1, 1);
+        ctx.fillStyle = '#111';
+        ctx.font = '900 8.5px "Arial Black", Impact, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('C', 0, 0.5);
+        ctx.restore();
+      }
+
+      // Forearm & wrist: long sleeve + ribbed cuff OR skin + wrist tape
+      if (longSlv) {
+        drawSeg(ex, ey, hx, hy, 11, c.jersey);
+        // Trackjacket outer stripe continuing on forearm
+        if (torsoStyle === 'trackjacket') {
+          const fdx = hx - ex, fdy = hy - ey;
+          const flen = Math.hypot(fdx, fdy) || 1;
+          const fnx = -fdy / flen, fny = fdx / flen;
+          ctx.save();
+          ctx.strokeStyle = '#f4f4f8';
+          ctx.lineWidth = 2.6;
+          ctx.lineCap = 'butt';
+          ctx.beginPath();
+          ctx.moveTo(ex + fnx * 2.2, ey + fny * 2.2);
+          ctx.lineTo(ex + fdx * 0.72 + fnx * 2.2, ey + fdy * 0.72 + fny * 2.2);
+          ctx.stroke();
+          ctx.restore();
+        }
+        // Ribbed cuff at wrist
+        const wx = ex + (hx - ex) * 0.68;
+        const wy = ey + (hy - ey) * 0.68;
+        drawSeg(wx, wy, hx, hy, 11.5, c.jerseyDark);
+      } else {
+        // Forearm (skin)
+        drawSeg(ex, ey, hx, hy, 10.5, c.skin);
+        // Wrist tape
+        const wx = ex + (hx - ex) * 0.72;
+        const wy = ey + (hy - ey) * 0.72;
+        drawSeg(wx, wy, hx, hy, 11, c.accent);
+      }
       // Fist / fighting glove
       const r = fistSize || 8.5;
       ctx.fillStyle = highlight ? c.accent : c.skin;
@@ -1882,6 +2020,63 @@
     ctx.fill();
     ctx.stroke();
 
+    // --- BACK HOOD / STAND-UP COLLAR (drawn BEFORE head so face/neck alignment stays untouched) ---
+    if (torsoStyle === 'hoodie') {
+      ctx.save();
+      ctx.fillStyle = c.jerseyDark;
+      ctx.strokeStyle = '#111';
+      ctx.lineWidth = 3;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-22, shY + 2);
+      ctx.bezierCurveTo(-24, shY - 8, -16, shY - 14, -5, shY - 11);
+      ctx.bezierCurveTo(4, shY - 9, 13, shY - 11, 18, shY - 6);
+      ctx.bezierCurveTo(21, shY - 3, 20, shY + 3, 15, shY + 6);
+      ctx.lineTo(-18, shY + 6);
+      ctx.closePath();
+      ctx.fill();
+      if (f.flashTimer > 0) {
+        ctx.save();
+        ctx.clip();
+        ctx.fillStyle = 'rgba(255,255,255,0.52)';
+        ctx.fillRect(-26, shY - 16, 52, 24);
+        ctx.restore();
+      }
+      ctx.stroke();
+      ctx.restore();
+    } else if (torsoStyle === 'trackjacket') {
+      ctx.save();
+      ctx.fillStyle = c.jerseyDark;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-16, shY + 2);
+      ctx.lineTo(-15, shY - 10);
+      ctx.quadraticCurveTo(0, shY - 13, 15, shY - 10);
+      ctx.lineTo(16, shY + 2);
+      ctx.closePath();
+      ctx.fill();
+      // White inner collar trim
+      ctx.strokeStyle = '#f4f4f8';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(-13.5, shY - 8);
+      ctx.quadraticCurveTo(0, shY - 10.5, 13.5, shY - 8);
+      ctx.stroke();
+      if (f.flashTimer > 0) {
+        ctx.fillStyle = 'rgba(255,255,255,0.52)';
+        ctx.fillRect(-16, shY - 13, 32, 16);
+      }
+      ctx.strokeStyle = '#111';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(-16, shY + 2);
+      ctx.lineTo(-15, shY - 10);
+      ctx.quadraticCurveTo(0, shY - 13, 15, shY - 10);
+      ctx.lineTo(16, shY + 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     // --- CAPTAIN HEAD (full uncut transparent cutout + real neck, pivoted at collar & squash-compensated) ---
     const headImg = imgHeads[f.rosterKey];
     const neckPivotX = 0;
@@ -1942,6 +2137,69 @@
       ctx.closePath();
     };
 
+    // Reusable team crest & un-mirrored Anton kitNumber helpers for calcetto kits
+    const drawTeamCrest = (crX, crY) => {
+      ctx.save();
+      ctx.translate(crX, crY);
+      ctx.strokeStyle = '#111';
+      ctx.lineWidth = 2.5;
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      if (c.teamKey === 'fauni') {
+        // Stylized Fauni curved horns + head crest in gold
+        ctx.fillStyle = '#ffd43b';
+        ctx.beginPath();
+        ctx.moveTo(-5.5, -5.5);
+        ctx.quadraticCurveTo(-5, -1, -2.5, 0);
+        ctx.lineTo(-3.5, 4.5);
+        ctx.quadraticCurveTo(0, 6.2, 3.5, 4.5);
+        ctx.lineTo(2.5, 0);
+        ctx.quadraticCurveTo(5, -1, 5.5, -5.5);
+        ctx.quadraticCurveTo(3.2, -1.8, 0, -1.8);
+        ctx.quadraticCurveTo(-3.2, -1.8, -5.5, -5.5);
+        ctx.closePath();
+        ctx.stroke();
+        ctx.fill();
+      } else {
+        // Golden Latin cross crest (from Padre Calonno mascot on locandina)
+        ctx.fillStyle = '#ffd43b';
+        ctx.beginPath();
+        ctx.moveTo(-1.9, -6);
+        ctx.lineTo(1.9, -6);
+        ctx.lineTo(1.9, -2.2);
+        ctx.lineTo(5.2, -2.2);
+        ctx.lineTo(5.2, 1.3);
+        ctx.lineTo(1.9, 1.3);
+        ctx.lineTo(1.9, 6.2);
+        ctx.lineTo(-1.9, 6.2);
+        ctx.lineTo(-1.9, 1.3);
+        ctx.lineTo(-5.2, 1.3);
+        ctx.lineTo(-5.2, -2.2);
+        ctx.lineTo(-1.9, -2.2);
+        ctx.closePath();
+        ctx.stroke();
+        ctx.fill();
+      }
+      ctx.restore();
+    };
+
+    const drawKitNumber = (nx, ny) => {
+      if (c.kitNumber == null) return;
+      ctx.save();
+      ctx.translate(nx, ny);
+      if (dir < 0) ctx.scale(-1, 1);
+      ctx.font = '900 18px Anton, Impact, "Arial Black", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = '#111';
+      ctx.lineWidth = 3.6;
+      ctx.strokeText(String(c.kitNumber), 0, 0);
+      ctx.fillStyle = c.accent;
+      ctx.fillText(String(c.kitNumber), 0, 0);
+      ctx.restore();
+    };
+
     ctx.save();
     traceTorso();
     ctx.fillStyle = c.jersey;
@@ -1950,24 +2208,149 @@
     // Clip jersey details & curved cel-shading inside torso
     ctx.save();
     ctx.clip();
-    // Horizontal chest stripe (curved slightly to wrap around 3/4 ribcage)
-    ctx.fillStyle = c.jerseyDark;
-    ctx.beginPath();
-    ctx.moveTo(-34, shY + 16);
-    ctx.quadraticCurveTo(2, shY + 19, 34, shY + 16);
-    ctx.lineTo(34, shY + 28);
-    ctx.quadraticCurveTo(2, shY + 31, -34, shY + 28);
-    ctx.closePath();
-    ctx.fill();
-    // Accent bar (shifted +2px forward for 3/4 chest centerline)
-    ctx.fillStyle = c.accent;
-    ctx.beginPath();
-    ctx.moveTo(-10, shY + 33);
-    ctx.quadraticCurveTo(2, shY + 34.5, 14, shY + 33);
-    ctx.lineTo(14, shY + 38.5);
-    ctx.quadraticCurveTo(2, shY + 40, -10, shY + 38.5);
-    ctx.closePath();
-    ctx.fill();
+    if (torsoStyle === 'tshirt') {
+      // Athletic calcetto side panels under armpits in jerseyDark (gives volume while keeping team color dominant)
+      ctx.fillStyle = c.jerseyDark;
+      // Rear underarm panel
+      ctx.beginPath();
+      ctx.moveTo(-29, shY + 11);
+      ctx.quadraticCurveTo(-15, shY + 32, -13, hipY + 12);
+      ctx.lineTo(-34, hipY + 12);
+      ctx.closePath();
+      ctx.fill();
+      // Front underarm panel
+      ctx.beginPath();
+      ctx.moveTo(30 + bFront, shY + 12);
+      ctx.quadraticCurveTo(18, shY + 32, 16, hipY + 12);
+      ctx.lineTo(34, hipY + 12);
+      ctx.closePath();
+      ctx.fill();
+    } else if (torsoStyle === 'layered_tee') {
+      // Vintage diagonal sash kit for IL MAC (dominant red + dark burgundy sash framed by bold white borders)
+      ctx.fillStyle = c.jerseyDark;
+      ctx.beginPath();
+      ctx.moveTo(-30, shY + 1);
+      ctx.lineTo(-14, shY - 3);
+      ctx.lineTo(30, hipY - 2);
+      ctx.lineTo(24, hipY + 14);
+      ctx.lineTo(-30, shY + 18);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#f4f4f8';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(-14, shY - 3);
+      ctx.lineTo(30, hipY - 2);
+      ctx.moveTo(-30, shY + 18);
+      ctx.lineTo(14, hipY + 14);
+      ctx.stroke();
+    } else if (torsoStyle === 'polo_kit') {
+      // 90s "Presidente" vertical stripes calcetto kit for EL PRESY (dominant green + bold dark green stripes)
+      ctx.fillStyle = c.jerseyDark;
+      ctx.beginPath();
+      ctx.moveTo(-22, shY - 8);
+      ctx.lineTo(-10, shY - 8);
+      ctx.quadraticCurveTo(-9, shY + 30, -10, hipY + 12);
+      ctx.lineTo(-22, hipY + 12);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(12, shY - 8);
+      ctx.lineTo(23, shY - 8);
+      ctx.quadraticCurveTo(22, shY + 30, 19, hipY + 12);
+      ctx.lineTo(11, hipY + 12);
+      ctx.closePath();
+      ctx.fill();
+    } else if (torsoStyle === 'chevron_kit') {
+      // 90s retro V-chevron chest kit for PRAFFÈ (dominant green + bold dark green & yellow V across chest)
+      ctx.fillStyle = c.jerseyDark;
+      ctx.beginPath();
+      ctx.moveTo(-32, shY + 11);
+      ctx.lineTo(1, shY + 23);
+      ctx.lineTo(32, shY + 11);
+      ctx.lineTo(32, shY + 20);
+      ctx.lineTo(1, shY + 32);
+      ctx.lineTo(-32, shY + 20);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = c.accent;
+      ctx.lineWidth = 4.2;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-32, shY + 20);
+      ctx.lineTo(1, shY + 32);
+      ctx.lineTo(32, shY + 20);
+      ctx.stroke();
+      ctx.strokeStyle = '#111';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(-32, shY + 22.2);
+      ctx.lineTo(1, shY + 34.2);
+      ctx.lineTo(32, shY + 22.2);
+      ctx.stroke();
+    } else if (torsoStyle === 'hoodie') {
+      // Ribbed sweatshirt waist hem
+      ctx.fillStyle = c.jerseyDark;
+      ctx.fillRect(-32, hipY - 8, 64, 20);
+      ctx.strokeStyle = '#111';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(-26, hipY - 8);
+      ctx.quadraticCurveTo(2, hipY - 5.5, 26, hipY - 8);
+      ctx.stroke();
+      // Kangaroo pocket (bold trapezoid, readable at 667x330)
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.14)';
+      ctx.beginPath();
+      ctx.moveTo(-9, hipY - 25);
+      ctx.lineTo(13, hipY - 25);
+      ctx.lineTo(17, hipY - 8);
+      ctx.lineTo(-14, hipY - 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#111';
+      ctx.lineWidth = 2.6;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-14, hipY - 8);
+      ctx.lineTo(-9, hipY - 25);
+      ctx.lineTo(13, hipY - 25);
+      ctx.lineTo(17, hipY - 8);
+      ctx.stroke();
+    } else if (torsoStyle === 'trackjacket') {
+      // Ribbed jacket hem
+      ctx.fillStyle = c.jerseyDark;
+      ctx.fillRect(-32, hipY - 8, 64, 20);
+      ctx.strokeStyle = '#111';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(-26, hipY - 8);
+      ctx.quadraticCurveTo(2, hipY - 5.5, 26, hipY - 8);
+      ctx.stroke();
+      // Twin white shoulder stripes (matching locandina.jpg)
+      ctx.strokeStyle = '#f4f4f8';
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = 'round';
+      for (const dy of [0, 4.4]) {
+        // Front shoulder stripe
+        ctx.beginPath();
+        ctx.moveTo(12, shY - 1 + dy);
+        ctx.quadraticCurveTo(21, shY + 1 + dy, 29 + bFront, shY + 9 + dy);
+        ctx.stroke();
+        // Back shoulder stripe
+        ctx.beginPath();
+        ctx.moveTo(-11, shY - 1 + dy);
+        ctx.quadraticCurveTo(-20, shY + 1 + dy, -27 - bBack, shY + 8 + dy);
+        ctx.stroke();
+      }
+      // Open V-collar white undershirt triangle
+      ctx.fillStyle = '#f4f4f8';
+      ctx.beginPath();
+      ctx.moveTo(-11, shY - 5);
+      ctx.lineTo(12, shY - 5);
+      ctx.lineTo(2, shY + 15);
+      ctx.closePath();
+      ctx.fill();
+    }
 
     // Curved back shadow band (replaces flat rectangle; follows 3/4 dorsal & waist contour)
     ctx.fillStyle = 'rgba(0, 0, 0, 0.26)';
@@ -1990,14 +2373,130 @@
     ctx.fill();
 
     // Bold neck cast shadow below U-neck scoop (grounds head onto jersey)
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
-    ctx.beginPath();
-    ctx.moveTo(-13, shY - 3);
-    ctx.bezierCurveTo(-5, shY + 14, 7, shY + 14, 14, shY - 3);
-    ctx.lineTo(14, shY - 8);
-    ctx.lineTo(-13, shY - 8);
-    ctx.closePath();
-    ctx.fill();
+    if (torsoStyle !== 'trackjacket') {
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+      ctx.beginPath();
+      ctx.moveTo(-13, shY - 3);
+      ctx.bezierCurveTo(-5, shY + 14, 7, shY + 14, 14, shY - 3);
+      ctx.lineTo(14, shY - 8);
+      ctx.lineTo(-13, shY - 8);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Thick contrast crew-neck collar, team crest & large chest kitNumber for calcetto jersey (tshirt)
+    if (torsoStyle === 'tshirt') {
+      const collarDepth = c.wideCollar ? 17.2 : 13.5;
+      ctx.fillStyle = c.wideCollar ? '#f4f4f8' : c.accent;
+      ctx.beginPath();
+      ctx.moveTo(-14, shY - 4);
+      ctx.bezierCurveTo(-5, shY + collarDepth, 7, shY + collarDepth, 15, shY - 4);
+      ctx.lineTo(15, shY - 10);
+      ctx.lineTo(-14, shY - 10);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#111';
+      ctx.lineWidth = c.wideCollar ? 2.8 : 2.5;
+      ctx.beginPath();
+      ctx.moveTo(-13.5, shY - 2);
+      ctx.bezierCurveTo(-5, shY + collarDepth, 7, shY + collarDepth, 14.5, shY - 2);
+      ctx.stroke();
+
+      drawTeamCrest(5.5, shY + 25);
+      drawKitNumber(0.5, shY + 44.5);
+    }
+
+    // Layered white crew-neck undershirt + crest + big number for IL MAC (layered_tee)
+    if (torsoStyle === 'layered_tee') {
+      ctx.fillStyle = '#f4f4f8';
+      ctx.beginPath();
+      ctx.moveTo(-14, shY - 4);
+      ctx.bezierCurveTo(-5, shY + 14.5, 7, shY + 14.5, 15, shY - 4);
+      ctx.lineTo(15, shY - 10);
+      ctx.lineTo(-14, shY - 10);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#111';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(-13.5, shY - 2);
+      ctx.bezierCurveTo(-5, shY + 14.5, 7, shY + 14.5, 14.5, shY - 2);
+      ctx.stroke();
+
+      drawTeamCrest(9, shY + 27.5);
+      drawKitNumber(0.5, shY + 45.5);
+    }
+
+    // 90s Polo placket + crest + big number for EL PRESY (polo_kit)
+    if (torsoStyle === 'polo_kit') {
+      // Open V-placket below collar
+      ctx.fillStyle = '#111';
+      ctx.beginPath();
+      ctx.moveTo(-2, shY + 7);
+      ctx.lineTo(4.5, shY + 7);
+      ctx.lineTo(1.2, shY + 18);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = c.accent;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(-2.5, shY + 7);
+      ctx.lineTo(1.2, shY + 18.5);
+      ctx.lineTo(5, shY + 7);
+      ctx.stroke();
+
+      drawTeamCrest(8, shY + 25.5);
+      drawKitNumber(0.5, shY + 44.5);
+    }
+
+    // Retro chevron kit collar, crest & big number for PRAFFÈ (chevron_kit)
+    if (torsoStyle === 'chevron_kit') {
+      // Dark green ribbed crew-neck collar (keeps gold chain vivid over green)
+      ctx.fillStyle = c.jerseyDark;
+      ctx.beginPath();
+      ctx.moveTo(-14, shY - 4);
+      ctx.bezierCurveTo(-5, shY + 12, 7, shY + 12, 15, shY - 4);
+      ctx.lineTo(15, shY - 10);
+      ctx.lineTo(-14, shY - 10);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#111';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(-13.5, shY - 2);
+      ctx.bezierCurveTo(-5, shY + 12, 7, shY + 12, 14.5, shY - 2);
+      ctx.stroke();
+
+      drawTeamCrest(10, shY + 38);
+      drawKitNumber(-1.5, shY + 46.5);
+    }
+
+    // Trackjacket central zip & open V-collar seams (inside clip so edges stay razor-clean)
+    if (torsoStyle === 'trackjacket') {
+      // Bold central zip (thick black casing + bright zip line, readable at 667x330)
+      ctx.lineCap = 'butt';
+      ctx.strokeStyle = '#111';
+      ctx.lineWidth = 5.4;
+      ctx.beginPath();
+      ctx.moveTo(2, shY + 14);
+      ctx.lineTo(2, hipY + 10);
+      ctx.stroke();
+      ctx.strokeStyle = '#eef2f7';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(2, shY + 15);
+      ctx.lineTo(2, hipY + 9);
+      ctx.stroke();
+      // Open V-collar lapel lines
+      ctx.strokeStyle = '#111';
+      ctx.lineWidth = 2.8;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-11, shY - 4);
+      ctx.lineTo(2, shY + 15);
+      ctx.lineTo(12, shY - 4);
+      ctx.stroke();
+    }
 
     // Curved front rim highlight along front shoulder & chest edge
     ctx.fillStyle = 'rgba(255, 255, 255, 0.20)';
@@ -2023,13 +2522,96 @@
     ctx.stroke();
     ctx.restore();
 
-    // Accessories (e.g. gold chain cleanly below U-neck scoop)
-    if (c.accessories && c.accessories.includes('chain')) {
-      ctx.strokeStyle = '#ffd43b';
-      ctx.lineWidth = 3;
+    // 90s folded black polo collar flaps for EL PRESY (folded downward onto upper chest, head anchor untouched)
+    if (torsoStyle === 'polo_kit') {
+      ctx.save();
+      ctx.fillStyle = '#181a20';
+      ctx.strokeStyle = '#111';
+      ctx.lineWidth = 2.8;
+      ctx.lineJoin = 'round';
+      // Rear/left collar flap
       ctx.beginPath();
-      ctx.arc(0.5, shY + 5, 11, 0.15, Math.PI - 0.15);
+      ctx.moveTo(-12.5, shY - 3);
+      ctx.lineTo(-17, shY + 5.5);
+      ctx.lineTo(-4.5, shY + 11.5);
+      ctx.lineTo(-1, shY + 6.5);
+      ctx.closePath();
+      ctx.fill();
       ctx.stroke();
+      // Front/right collar flap
+      ctx.beginPath();
+      ctx.moveTo(13.5, shY - 3);
+      ctx.lineTo(18, shY + 5.5);
+      ctx.lineTo(6, shY + 11.5);
+      ctx.lineTo(2.5, shY + 6.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Hoodie front collar fold & chunky static drawstrings (drawn over torso outline, >= 2.5px)
+    if (torsoStyle === 'hoodie') {
+      ctx.save();
+      ctx.fillStyle = c.jersey;
+      ctx.strokeStyle = '#111';
+      ctx.lineWidth = 3;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-15, shY - 3);
+      ctx.bezierCurveTo(-7, shY + 9, 8, shY + 9, 15, shY - 3);
+      ctx.bezierCurveTo(17, shY + 3, 10, shY + 13, 1, shY + 13);
+      ctx.bezierCurveTo(-9, shY + 13, -17, shY + 3, -15, shY - 3);
+      ctx.closePath();
+      ctx.fill();
+      if (f.flashTimer > 0) {
+        ctx.save();
+        ctx.clip();
+        ctx.fillStyle = 'rgba(255,255,255,0.52)';
+        ctx.fillRect(-18, shY - 6, 36, 22);
+        ctx.restore();
+      }
+      ctx.stroke();
+      // Chunky static drawstrings (2.5px inner cord + 5px outline, zero swing)
+      ctx.lineCap = 'round';
+      for (const lx of [-4, 6]) {
+        ctx.strokeStyle = '#111';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.moveTo(lx, shY + 10);
+        ctx.lineTo(lx, shY + 25);
+        ctx.stroke();
+        ctx.strokeStyle = '#eef0f5';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(lx, shY + 10);
+        ctx.lineTo(lx, shY + 25);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Accessories (e.g. gold chain cleanly below U-neck scoop; contrasted over jersey collar trim)
+    if (c.accessories && c.accessories.includes('chain')) {
+      if (torsoStyle === 'layered_tee') {
+        ctx.strokeStyle = '#ffd43b';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(0.5, shY + 7.5, 13.5, 0.12, Math.PI - 0.12);
+        ctx.stroke();
+      } else {
+        // Bold dark backing + gold arc draped cleanly below yellow/contrast collar trim (Capelloni, Praffè)
+        ctx.strokeStyle = '#111';
+        ctx.lineWidth = 4.8;
+        ctx.beginPath();
+        ctx.arc(0.5, shY + 6, 11.8, 0.16, Math.PI - 0.16);
+        ctx.stroke();
+        ctx.strokeStyle = '#ffd43b';
+        ctx.lineWidth = 2.8;
+        ctx.beginPath();
+        ctx.arc(0.5, shY + 6, 11.8, 0.16, Math.PI - 0.16);
+        ctx.stroke();
+      }
     }
 
     // --- FRONT ARM (2-segment, blended into rounded front shoulder + Motion Arcs) ---
@@ -2897,7 +3479,7 @@
     ctx.fill();
     ctx.stroke();
 
-    ctx.font = '900 22px Impact, Arial Black, sans-serif';
+    ctx.font = '900 22px Anton, Impact, "Arial Black", sans-serif';
     ctx.textAlign = 'center';
     ctx.strokeStyle = '#000';
     ctx.lineWidth = 4;
@@ -2925,7 +3507,7 @@
     const timerPulse = lowTime ? 1 + Math.sin(gameTime * 16) * 0.08 : 1;
     ctx.translate(W / 2, koY + 59);
     ctx.scale(timerPulse, timerPulse);
-    ctx.font = '900 24px Impact, Arial Black, sans-serif';
+    ctx.font = '900 24px Anton, Impact, "Arial Black", sans-serif';
     ctx.textAlign = 'center';
     ctx.strokeStyle = '#000';
     ctx.lineWidth = 4;
@@ -2937,7 +3519,7 @@
 
     // Names
     ctx.save();
-    ctx.font = '900 15px Impact, Arial Black, sans-serif';
+    ctx.font = '900 15px Anton, Impact, "Arial Black", sans-serif';
     ctx.strokeStyle = '#000';
     ctx.lineWidth = 4;
     ctx.textAlign = 'left';
@@ -2982,7 +3564,7 @@
       ctx.fillRect(0, H / 2 - 74, W, 118);
 
       ctx.textAlign = 'center';
-      ctx.font = '900 72px Impact, Arial Black, sans-serif';
+      ctx.font = '900 72px Anton, Impact, "Arial Black", sans-serif';
       ctx.strokeStyle = '#240500';
       ctx.lineWidth = 10;
       ctx.strokeText(bannerText, W / 2, H / 2 - 10);
@@ -3208,7 +3790,7 @@
     if (ready) {
       const blink = 0.65 + Math.sin(gameTime * 12) * 0.35;
       ctx.globalAlpha = blink;
-      ctx.font = '900 11px Impact, Arial Black, sans-serif';
+      ctx.font = '900 11px Anton, Impact, "Arial Black", sans-serif';
       ctx.textAlign = leftAlign ? 'left' : 'right';
       const lx = leftAlign ? x + 2 : x + w - 2;
       ctx.strokeStyle = '#000';
@@ -3229,7 +3811,7 @@
     ctx.scale(pop, pop);
 
     ctx.textAlign = leftAlign ? 'left' : 'right';
-    ctx.font = '900 42px Impact, Arial Black, sans-serif';
+    ctx.font = '900 42px Anton, Impact, "Arial Black", sans-serif';
     ctx.strokeStyle = '#180500';
     ctx.lineWidth = 7;
     ctx.strokeText(String(count), 0, 0);
@@ -3240,7 +3822,7 @@
     ctx.fillStyle = numGrad;
     ctx.fillText(String(count), 0, 0);
 
-    ctx.font = '900 16px Impact, Arial Black, sans-serif';
+    ctx.font = '900 16px Anton, Impact, "Arial Black", sans-serif';
     ctx.strokeStyle = '#000';
     ctx.lineWidth = 4;
     ctx.strokeText('HITS!', 0, 18);
@@ -3348,7 +3930,7 @@
     for (const pop of popups) {
       ctx.save();
       ctx.globalAlpha = Math.max(0, pop.life / pop.maxLife);
-      ctx.font = '900 22px Impact, Arial Black, sans-serif';
+      ctx.font = '900 22px Anton, Impact, "Arial Black", sans-serif';
       ctx.textAlign = 'center';
       ctx.strokeStyle = '#000'; ctx.lineWidth = 5;
       ctx.strokeText(pop.text, pop.x - cameraX, pop.y);
