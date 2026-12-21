@@ -107,9 +107,10 @@
     /* Overlays */
     .overlay {
       position: absolute; inset: 0; z-index: 20;
-      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      display: flex; flex-direction: column; align-items: center; justify-content: safe center;
       background: radial-gradient(circle at center, rgba(16,12,28,0.72), rgba(6,5,12,0.92));
       padding: 16px; text-align: center;
+      overflow-y: auto; /* se il contenuto non entra (finestra stretta) si scorre, invece di tagliare i pulsanti */
     }
     .overlay.hidden { display: none; }
     /* Anche i blocchi interni alla lobby (scelta / attesa) usano .hidden */
@@ -402,8 +403,10 @@
     #btn-open-fullscreen-tab { text-decoration: none; display: inline-flex; align-items: center; }
     #btn-open-fullscreen-tab.hidden { display: none; }
 
-    /* Compact responsive overlays for short landscape phones (e.g. 640x360, 780x340, 844x390) */
-    @media (max-height: 460px) {
+    /* Layout compatto quando il riquadro di gioco è basso (< ~590 px): telefoni in orizzontale
+       (640x360, 780x340, 844x390) ma anche finestre del PC strette, es. a metà schermo,
+       dove il riquadro 16:9 è limitato dalla larghezza (larghezza < 1050 px). */
+    @media (max-height: 590px), (max-width: 1050px) {
       .overlay { padding: 8px 12px; justify-content: safe center; overflow-y: auto; }
       .logo-sub { font-size: clamp(9px, 2.6dvh, 11px); letter-spacing: 2px; margin-bottom: 2px; }
       .logo-title { font-size: clamp(22px, 11dvh, 42px); }
@@ -597,7 +600,7 @@
   <script src="js/heads.js?v=19"></script>
   <script src="js/arena.js"></script>
   <script src="js/net-config.js?v=1"></script>
-  <script src="js/game.js?v=66"></script>
+  <script src="js/game.js?v=67"></script>
   <script>
     // Rende il gioco installabile come app su Android (Chrome: "Installa app")
     if ('serviceWorker' in navigator) {
