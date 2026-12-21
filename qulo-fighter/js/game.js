@@ -68,8 +68,8 @@
       // Viso di 3/4 già quasi verticale nel poster: niente rotazione. L'aggancio orizzontale
       // non è sul mento (0.56), che in 3/4 sta più avanti: 0.42 porta l'asse collo-cranio
       // sull'asse del busto (regolato a occhio in gioco; 0.49 lasciava la testa ~3 px indietro).
-      headAxisDeg: 0,
-      chinU: 0.42,
+      headAxisDeg: 5,
+      chinU: 0.40,
       chinV: 0.773
     }),
     rosso: makeRosterEntry('rosso', 'calonno', {
@@ -80,7 +80,7 @@
       projCore: '#fff7b2',
       headFacing: -1,
       headAxisDeg: -14.5,
-      chinU: 0.53,
+      chinU: 0.55,
       chinV: 0.779
     }),
     calonno_3: makeRosterEntry('calonno_3', 'calonno', {
@@ -103,8 +103,9 @@
       projCore: '#d9ff66',
       headFacing: 1,
       headAxisDeg: 6,
-      chinU: 0.41,
-      chinV: 0.715
+      chinU: 0.38,
+      chinV: 0.715,
+      portraitScale: 1.12
     }),
     calonno_2: makeRosterEntry('calonno_2', 'calonno', {
       name: 'PANTERA',
@@ -115,7 +116,7 @@
       headFacing: 1,
       headAxisDeg: 6,
       chinU: 0.45,
-      chinV: 0.71
+      chinV: 0.73
     }),
     fauni_3: makeRosterEntry('fauni_3', 'fauni', {
       name: 'PRAFFÈ',
@@ -125,9 +126,10 @@
       projCore: '#d4ff9c',
       accessories: ['chain'],
       headFacing: -1,
-      headAxisDeg: 0,
+      headAxisDeg: -5,
       chinU: 0.60,
-      chinV: 0.75
+      chinV: 0.71,
+      portraitScale: 1.14
     }),
     calonno_4: makeRosterEntry('calonno_4', 'calonno', {
       name: 'FOBICO',
@@ -136,9 +138,10 @@
       projColor: '#7be0ff',
       projCore: '#ffffff',
       headFacing: 1,
-      headAxisDeg: 0,
+      headAxisDeg: 12,
       chinU: 0.46,
-      chinV: 0.69
+      chinV: 0.69,
+      portraitScale: 1.18
     }),
     fauni_5: makeRosterEntry('fauni_5', 'fauni', {
       name: 'CIONDOLO',
@@ -148,9 +151,34 @@
       projCore: '#fff3a6',
       jumpSfx: 'jump_molla',
       headFacing: -1,
-      headAxisDeg: 0,
+      headAxisDeg: -5,
       chinU: 0.61,
-      chinV: 0.69
+      chinV: 0.71,
+      portraitScale: 1.20
+    }),
+    fauni_2: makeRosterEntry('fauni_2', 'fauni', {
+      name: 'EL PRESY',
+      specialName: 'PARRUCCA',
+      projKind: 'parrucca',
+      projColor: '#e6b85c',
+      projCore: '#fff3c4',
+      headFacing: 1,
+      headAxisDeg: 6,
+      chinU: 0.42,
+      chinV: 0.76
+    }),
+    calonno_5: makeRosterEntry('calonno_5', 'calonno', {
+      name: 'KAPPA',
+      specialName: 'SCARPA ROTTA',
+      projKind: 'scarpa',
+      projColor: '#ff7847',
+      projCore: '#ffe0c2',
+      headFacing: -1,
+      headScale: 1.30,
+      portraitScale: 1.20,
+      headAxisDeg: 0,
+      chinU: 0.55,
+      chinV: 0.72
     })
   };
   const ROSTER_KEYS = Object.keys(ROSTER);
@@ -260,6 +288,92 @@
       g2.gain.exponentialRampToValueAtTime(0.001, now + 0.27);
       osc2.connect(g2); g2.connect(ac.destination);
       osc2.start(now); osc2.stop(now + 0.27);
+    } else if (type === 'special_scarpa') {
+      // Rumore di ciabatta / schiocco secco di gomma ("CIÀF! / SLAP!")
+      const osc = ac.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(340, now);
+      osc.frequency.exponentialRampToValueAtTime(95, now + 0.085);
+      g.gain.setValueAtTime(0.32, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+      osc.connect(g);
+      osc.start(now); osc.stop(now + 0.095);
+
+      // Schiocco piatto della suola
+      const buf = ac.createBuffer(1, Math.floor(ac.sampleRate * 0.11), ac.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / data.length, 2.0);
+      }
+      const noise = ac.createBufferSource();
+      noise.buffer = buf;
+      const bp = ac.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1450, now);
+      bp.frequency.exponentialRampToValueAtTime(520, now + 0.11);
+      bp.Q.setValueAtTime(1.2, now);
+      const ng = ac.createGain();
+      ng.gain.setValueAtTime(0.34, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+      noise.connect(bp); bp.connect(ng); ng.connect(ac.destination);
+      noise.start(now);
+
+      // Piccolo eco "flap" della suola staccata
+      const b2 = ac.createBuffer(1, Math.floor(ac.sampleRate * 0.055), ac.sampleRate);
+      const d2 = b2.getChannelData(0);
+      for (let i = 0; i < d2.length; i++) d2[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d2.length, 2.4);
+      const n2 = ac.createBufferSource();
+      n2.buffer = b2;
+      const ng2 = ac.createGain();
+      ng2.gain.setValueAtTime(0.18, now + 0.09);
+      ng2.gain.exponentialRampToValueAtTime(0.001, now + 0.145);
+      n2.connect(ng2); ng2.connect(ac.destination);
+      n2.start(now + 0.09);
+    } else if (type === 'special_parrucca') {
+      // Suono paglia smossa / fruscio secco ("fshhh-shh-fshh!")
+      const dur = 0.42;
+      const buf = ac.createBuffer(1, Math.floor(ac.sampleRate * dur), ac.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) {
+        const t = i / data.length;
+        // Modulazione organica da fascio di paglia che si muove
+        const swish = 0.35 + 0.65 * Math.pow(Math.sin(t * Math.PI * 3.0), 2);
+        const stalk = Math.random() > 0.90 ? 1.65 : 0.65;
+        const env = Math.sin(t * Math.PI);
+        data[i] = Math.max(-1, Math.min(1, (Math.random() * 2 - 1) * swish * stalk * env));
+      }
+      const noise = ac.createBufferSource();
+      noise.buffer = buf;
+
+      const bp = ac.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1600, now);
+      bp.frequency.exponentialRampToValueAtTime(2900, now + 0.14);
+      bp.frequency.exponentialRampToValueAtTime(1350, now + dur);
+      bp.Q.setValueAtTime(1.2, now);
+
+      g.gain.setValueAtTime(0.32, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      noise.connect(bp); bp.connect(g);
+      noise.start(now);
+
+      // Leggero fruscio acuto dei fili secchi
+      const b2 = ac.createBuffer(1, Math.floor(ac.sampleRate * 0.30), ac.sampleRate);
+      const d2 = b2.getChannelData(0);
+      for (let i = 0; i < d2.length; i++) {
+        const env = Math.sin((i / d2.length) * Math.PI);
+        d2[i] = (Math.random() * 2 - 1) * env * (0.4 + 0.6 * Math.abs(Math.sin(i * 0.009)));
+      }
+      const n2 = ac.createBufferSource();
+      n2.buffer = b2;
+      const hp = ac.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.setValueAtTime(3400, now);
+      const gn2 = ac.createGain();
+      gn2.gain.setValueAtTime(0.14, now);
+      gn2.gain.exponentialRampToValueAtTime(0.001, now + 0.30);
+      n2.connect(hp); hp.connect(gn2); gn2.connect(ac.destination);
+      n2.start(now);
     } else if (type === 'special_patatine') {
       // Suono croccante tipo fritto ("crick-crack-sizzz!"): crepitio olio + scrocchio secco
       const dur = 0.34;
@@ -1681,7 +1795,7 @@
     const headImg = imgHeads[f.rosterKey];
     const neckPivotX = 0;
     const neckPivotY = shY + 2;
-    const headW = 44;
+    const headW = 44 * (c.headScale || 1);
     const headH = (headImg && headImg.complete && headImg.naturalWidth > 0)
       ? headW * (headImg.naturalHeight / headImg.naturalWidth)
       : 62;
@@ -2414,6 +2528,137 @@
     ctx.stroke();
   }
 
+  function drawParruccaProjectile() {
+    // Alone dorato leggero
+    const grad = ctx.createRadialGradient(0, 0, 4, 0, 0, 30);
+    grad.addColorStop(0, 'rgba(255, 243, 196, 0.52)');
+    grad.addColorStop(0.55, 'rgba(230, 184, 92, 0.28)');
+    grad.addColorStop(1, 'rgba(200, 150, 50, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath(); ctx.arc(0, 0, 30, 0, Math.PI * 2); ctx.fill();
+
+    // Sagoma parrucca biondo-paglia fluente (calotta + ciocche laterali mosse)
+    ctx.fillStyle = '#e6b85c';
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(-18, 12);
+    ctx.quadraticCurveTo(-21, -2, -13, -12);
+    ctx.quadraticCurveTo(-3, -19, 8, -14);
+    ctx.quadraticCurveTo(18, -9, 19, 4);
+    ctx.quadraticCurveTo(21, 13, 13, 14);
+    ctx.quadraticCurveTo(11, 2, 7, -3);
+    ctx.quadraticCurveTo(1, -5, -5, -2);
+    ctx.quadraticCurveTo(-11, 2, -12, 14);
+    ctx.quadraticCurveTo(-16, 15, -18, 12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Riga di luce bionda sulla cima
+    ctx.strokeStyle = '#fff3c4';
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-9, -10);
+    ctx.quadraticCurveTo(2, -14, 11, -8);
+    ctx.stroke();
+
+    // Ciuffi / righe di paglia/capelli
+    ctx.strokeStyle = '#9c6e1b';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(-14, 1); ctx.quadraticCurveTo(-16, 7, -15, 11);
+    ctx.moveTo(14, -2); ctx.quadraticCurveTo(17, 5, 16, 11);
+    ctx.moveTo(-5, -12); ctx.quadraticCurveTo(0, -6, 4, -5);
+    ctx.moveTo(6, -11); ctx.quadraticCurveTo(9, -6, 12, -2);
+    ctx.stroke();
+
+    // Due ciuffi volanti svolazzanti
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-15, -6); ctx.quadraticCurveTo(-23, -11, -25, -5);
+    ctx.moveTo(-18, 6); ctx.quadraticCurveTo(-25, 4, -26, 10);
+    ctx.stroke();
+    ctx.strokeStyle = '#e6b85c';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(-15, -6); ctx.quadraticCurveTo(-23, -11, -25, -5);
+    ctx.moveTo(-18, 6); ctx.quadraticCurveTo(-25, 4, -26, 10);
+    ctx.stroke();
+  }
+
+  function drawScarpaProjectile() {
+    // Leggero alone arancione-polvere per visibilità
+    const grad = ctx.createRadialGradient(0, 0, 4, 0, 0, 30);
+    grad.addColorStop(0, 'rgba(255, 224, 194, 0.50)');
+    grad.addColorStop(0.55, 'rgba(255, 120, 71, 0.28)');
+    grad.addColorStop(1, 'rgba(200, 80, 40, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath(); ctx.arc(0, 0, 30, 0, Math.PI * 2); ctx.fill();
+
+    const flap = Math.sin(gameTime * 36) * 0.22;
+
+    // Suola staccata in punta che sbatte mentre vola!
+    ctx.save();
+    ctx.translate(-8, 8);
+    ctx.rotate(flap);
+    ctx.fillStyle = '#d9d4cc';
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(-10, -2);
+    ctx.lineTo(28, 3);
+    ctx.lineTo(27, 8);
+    ctx.lineTo(-10, 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // Tomaia della scarpa vecchia e consumata
+    ctx.fillStyle = '#6c757d';
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(-18, -11);
+    ctx.lineTo(-6, -12);
+    ctx.quadraticCurveTo(0, -1, 14, 0);
+    ctx.quadraticCurveTo(21, 1, 20, 7);
+    ctx.lineTo(-17, 7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Buco / strappo scuro in punta con calzino che fa capolino
+    ctx.fillStyle = '#f5f5f5';
+    ctx.beginPath();
+    ctx.ellipse(15, 2.5, 4.5, 2.6, 0.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // Toppa / rattoppo laterale
+    ctx.fillStyle = '#a81c2b';
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.roundRect(-10, -2, 10, 6, 1.5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Laccio sciolto che svolazza
+    ctx.strokeStyle = '#fff3e0';
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(0, -5);
+    ctx.quadraticCurveTo(6, -13 + flap * 14, 14, -10 + flap * 18);
+    ctx.stroke();
+  }
+
   function drawProjectiles() {
     for (const p of projectiles) {
       const sx = p.x - cameraX;
@@ -2448,6 +2693,13 @@
       } else if (p.kind === 'patatine') {
         ctx.rotate(gameTime * 13 * dir);
         drawPatatineProjectile();
+      } else if (p.kind === 'parrucca') {
+        ctx.scale(dir, 1);
+        ctx.rotate(Math.sin(gameTime * 16) * 0.35);
+        drawParruccaProjectile();
+      } else if (p.kind === 'scarpa') {
+        ctx.rotate(gameTime * 14 * dir);
+        drawScarpaProjectile();
       } else {
         ctx.scale(dir, 1);
         ctx.rotate(Math.sin(gameTime * 42) * 0.09);
@@ -2627,22 +2879,7 @@
       if (f.hp <= 0) ctx.filter = 'grayscale(100%) brightness(0.6)';
       const desiredFacing = isLeft ? 1 : -1;
       const needFlip = (f.cfg.headFacing || 1) !== desiredFacing;
-      // Frame the face cleanly from crown/beanie to chin (exclude extended lower neck)
-      const sw = headImg.naturalWidth;
-      const sh = Math.round(headImg.naturalHeight * 0.80);
-      const inner = size - 4;
-      const sc = Math.min(inner / sw, inner / sh);
-      const drawW = sw * sc;
-      const drawH = sh * sc;
-      const offsetX = (size - drawW) / 2;
-      const offsetY = (size - drawH) / 2;
-      if (needFlip) {
-        ctx.translate(px + size, py);
-        ctx.scale(-1, 1);
-        ctx.drawImage(headImg, 0, 0, sw, sh, offsetX, offsetY, drawW, drawH);
-      } else {
-        ctx.drawImage(headImg, 0, 0, sw, sh, px + offsetX, py + offsetY, drawW, drawH);
-      }
+      drawHeadFramed(ctx, headImg, px, py, size, f.cfg, needFlip);
       ctx.filter = 'none';
     }
     if (f.flashTimer > 0) {
@@ -3318,6 +3555,50 @@
     syncMobileLayout();
   }
 
+  // Shared portrait framing helper (used by HUD, VS preview, and Character Select cards)
+  function drawHeadFramed(targetCtx, headImg, x, y, size, cfg, needFlip) {
+    if (!headImg || !headImg.complete || headImg.naturalWidth <= 0) return false;
+    const sw = headImg.naturalWidth;
+    const sh = Math.round(headImg.naturalHeight * 0.80);
+    const pad = size * 0.04;
+    const inner = size - pad * 2;
+    const hs = cfg.portraitScale || cfg.headScale || 1;
+    const sc = Math.min(inner / sw, inner / sh) * hs;
+    const drawW = sw * sc;
+    const drawH = sh * sc;
+    const offsetX = (size - drawW) / 2;
+    const offsetY = (size - drawH) / 2;
+    targetCtx.save();
+    if (needFlip) {
+      targetCtx.translate(x + size, y);
+      targetCtx.scale(-1, 1);
+      targetCtx.drawImage(headImg, 0, 0, sw, sh, offsetX, offsetY, drawW, drawH);
+    } else {
+      targetCtx.drawImage(headImg, 0, 0, sw, sh, x + offsetX, y + offsetY, drawW, drawH);
+    }
+    targetCtx.restore();
+    return true;
+  }
+
+  function renderHeadToCanvas(canvasEl, key, desiredFacing) {
+    if (!canvasEl) return;
+    const cfg = ROSTER[key];
+    const headImg = imgHeads[key];
+    if (!cfg || !headImg) return;
+    const draw = () => {
+      const c = canvasEl.getContext('2d');
+      const size = canvasEl.width;
+      c.clearRect(0, 0, size, size);
+      const needFlip = desiredFacing ? ((cfg.headFacing || 1) !== desiredFacing) : false;
+      drawHeadFramed(c, headImg, 0, 0, size, cfg, needFlip);
+    };
+    if (headImg.complete && headImg.naturalWidth > 0) {
+      draw();
+    } else {
+      headImg.addEventListener('load', draw, { once: true });
+    }
+  }
+
   // --- CHARACTER SELECT SCREEN ---
   function renderSelectUI() {
     const grid = document.getElementById('roster-grid');
@@ -3328,14 +3609,13 @@
     [0, 1].forEach((slot) => {
       const key = selectedRoster[slot];
       const cfg = ROSTER[key];
-      const imgEl = document.getElementById('fp-img-' + (slot + 1));
+      const canvasEl = document.getElementById('fp-img-' + (slot + 1));
       const nameEl = document.getElementById('fp-name-' + (slot + 1));
       const specEl = document.getElementById('fp-spec-' + (slot + 1));
       const cardEl = document.getElementById('preview-p' + (slot + 1));
-      if (imgEl && window.QF && QF.HEAD_SRC && QF.HEAD_SRC[key]) {
-        imgEl.src = QF.HEAD_SRC[key];
+      if (canvasEl) {
         const desiredFacing = slot === 0 ? 1 : -1;
-        imgEl.style.transform = ((cfg.headFacing || 1) !== desiredFacing) ? 'scaleX(-1)' : '';
+        renderHeadToCanvas(canvasEl, key, desiredFacing);
       }
       if (nameEl) nameEl.textContent = cfg.name;
       if (specEl) specEl.textContent = '★ ' + cfg.specialName;
@@ -3368,10 +3648,15 @@
         card.appendChild(t2);
       }
 
-      const img = document.createElement('img');
-      if (window.QF && QF.HEAD_SRC && QF.HEAD_SRC[key]) img.src = QF.HEAD_SRC[key];
-      img.alt = cfg.name;
-      card.appendChild(img);
+      const thumb = document.createElement('div');
+      thumb.className = 'rc-thumb';
+      const cv = document.createElement('canvas');
+      cv.width = 136;
+      cv.height = 136;
+      cv.setAttribute('aria-label', cfg.name);
+      renderHeadToCanvas(cv, key, 0);
+      thumb.appendChild(cv);
+      card.appendChild(thumb);
 
       const nm = document.createElement('div');
       nm.className = 'rc-name';
