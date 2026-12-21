@@ -903,6 +903,9 @@
   // --- INPUT SYSTEM (physical codes + game-time action buffer + gamepad + touch) ---
   const keys = Object.create(null);
   const touchState = { left: false, right: false, up: false, down: false, punch: false, kick: false, special: false };
+  // Dito che tiene premuta la croce / ciascun pulsante (null = libero). Azzerati in resetTouchInput:
+  // su iPhone il rilascio può non arrivare mai (notifiche, Centro di Controllo, rotazione, pausa).
+  const touchPtr = { dpad: null, punch: null, kick: null, special: null };
 
   window.addEventListener('keydown', (e) => {
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
@@ -4277,6 +4280,7 @@
       if (effects[i].life <= 0) effects.splice(i, 1);
     }
 
+    checkNetTimeout();
     const isPaused = !isNetMode() && (pausedByPortrait || pausedByMenu);
     const inHitStop = now < hitStopUntil;
     if (!isPaused && !inHitStop && mode !== 'menu' && mode !== 'net-guest') {
@@ -4349,6 +4353,29 @@
   // --- ONLINE MULTIPLAYER (PeerJS WebRTC P2P) ---
   let peer = null;
   let conn = null;
+  // Ultimo messaggio ricevuto dall'altro giocatore: se tace troppo a lungo la connessione è persa
+  // (rete caduta, telefono bloccato): spesso in quei casi l'evento 'close' non arriva mai.
+  let netLastRecv = 0;
+  const NET_TIMEOUT_MS = 12000;
+
+  function checkNetTimeout() {
+    if (!isNetMode() || !conn || !conn.open || !netLastRecv) return;
+    if (performance.now() - netLastRecv > NET_TIMEOUT_MS) {
+      netLastRecv = 0;
+      alert('Connessione persa con ' + (mode === 'net-host' ? 'l\'avversario.' : 'l\'host.'));
+      backToMenu();
+    }
+  }
+
+  // Se la pagina torna in primo piano: niente falso allarme (i messaggi arretrati arrivano adesso)
+  // e, se il server delle stanze si è scollegato mentre si era su WhatsApp, ricollegati con lo stesso codice.
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    if (netLastRecv) netLastRecv = performance.now();
+    if (peer && peer.disconnected && !peer.destroyed) {
+      try { peer.reconnect(); } catch (_) {}
+    }
+  });
   let netEventsQueue = [];
   let lastNetSend = 0;
 
@@ -4357,6 +4384,7 @@
   }
 
   function closeNet() {
+    netLastRecv = 0;
     // Chiusura voluta (MENU, nuova stanza...): tolgo prima gli ascoltatori, così l'avviso
     // "Avversario/Host disconnesso" compare solo quando è l'altro giocatore a uscire.
     if (conn) { try { conn.removeAllListeners(); conn.close(); } catch (_) {} conn = null; }
@@ -4394,6 +4422,18 @@
     peer.on('open', () => {
       setNetStatus('Stanza pronta! In attesa dello sfidante...');
     });
+    // Il telefono ha sospeso la pagina (es. per mandare il link su WhatsApp): la stanza sparirebbe
+    // dal server. Ci si ricollega mantenendo lo stesso codice.
+    const myHostPeer = peer;
+    peer.on('disconnected', () => {
+      if (peer !== myHostPeer || myHostPeer.destroyed) return;
+      if (!(conn && conn.open)) setNetStatus('Ricollegamento della stanza...');
+      setTimeout(() => {
+        if (peer === myHostPeer && myHostPeer.disconnected && !myHostPeer.destroyed && !document.hidden) {
+          try { myHostPeer.reconnect(); } catch (_) {}
+        }
+      }, 1000);
+    });
     peer.on('connection', (c) => {
       // Stanza già occupata: un terzo giocatore non prende il posto dello sfidante.
       if (conn && conn.open) { try { c.close(); } catch (_) {} return; }
@@ -4401,12 +4441,14 @@
       let opened = false;
       c.on('open', () => {
         opened = true;
+        netLastRecv = performance.now();
         setNetStatus('Sfidante connesso! Avvio match...');
         document.getElementById('lobby-overlay').classList.add('hidden');
         document.getElementById('end-overlay').classList.add('hidden');
         resetMatch('net-host');
       });
       c.on('data', (msg) => {
+        if (conn === c) netLastRecv = performance.now();
         if (msg && msg.t === 'in') remoteGuestMask = msg.m | 0;
         else if (msg && msg.t === 'rematch' && roundPhase === 'over') {
           document.getElementById('end-overlay').classList.add('hidden');
@@ -4478,6 +4520,7 @@
       conn.on('open', () => {
         opened = true;
         clearTimeout(failTimer);
+        netLastRecv = performance.now();
         setNetStatus('Connesso! Inizio partita...');
         document.getElementById('lobby-overlay').classList.add('hidden');
         document.getElementById('end-overlay').classList.add('hidden');
@@ -4495,6 +4538,7 @@
         syncMobileLayout();
       });
       conn.on('data', (msg) => {
+        netLastRecv = performance.now();
         if (msg && msg.t === 'st') applyGuestSnapshot(msg);
       });
       conn.on('close', () => {
@@ -4844,6 +4888,7 @@
 
   function resetTouchInput() {
     for (const k in touchState) touchState[k] = false;
+    for (const k in touchPtr) touchPtr[k] = null;
     updateDpadVisuals(0, 0);
     document.querySelectorAll('.tbtn.pressed').forEach(el => el.classList.remove('pressed'));
   }
@@ -5049,7 +5094,6 @@
     left: dpadEl.querySelector('.dpad-arm.left'),
     right: dpadEl.querySelector('.dpad-arm.right')
   };
-  let dpadPointerId = null;
 
   function updateDpadVisuals(nx, ny) {
     const maxOff = 24;
@@ -5093,49 +5137,49 @@
   dpadEl.addEventListener('pointerdown', (ev) => {
     ev.preventDefault();
     ensureAudio();
-    if (dpadPointerId !== null) return;
-    dpadPointerId = ev.pointerId;
+    // Un tocco nuovo sostituisce sempre quello memorizzato (che potrebbe essere rimasto "appeso")
+    touchPtr.dpad = ev.pointerId;
     try { dpadEl.setPointerCapture(ev.pointerId); } catch (_) {}
     applyDpadPointer(ev);
   });
   dpadEl.addEventListener('pointermove', (ev) => {
-    if (ev.pointerId !== dpadPointerId) return;
+    if (ev.pointerId !== touchPtr.dpad) return;
     ev.preventDefault();
     applyDpadPointer(ev);
   });
   const releaseDpad = (ev) => {
-    if (ev.pointerId !== dpadPointerId) return;
-    ev.preventDefault();
-    dpadPointerId = null;
+    if (ev.pointerId !== touchPtr.dpad) return;
+    if (ev.cancelable) ev.preventDefault();
+    touchPtr.dpad = null;
     touchState.left = touchState.right = touchState.up = touchState.down = false;
     updateDpadVisuals(0, 0);
   };
   dpadEl.addEventListener('pointerup', releaseDpad);
   dpadEl.addEventListener('pointercancel', releaseDpad);
+  dpadEl.addEventListener('lostpointercapture', releaseDpad);
 
   // --- ATTACK BUTTONS (setPointerCapture so slight finger slip keeps pressed + multi-touch + vibrate) ---
   document.querySelectorAll('.tbtn').forEach(btn => {
     const act = btn.dataset.act;
-    let activePtr = null;
     btn.addEventListener('pointerdown', (ev) => {
       ev.preventDefault();
       ensureAudio();
-      if (activePtr !== null) return;
-      activePtr = ev.pointerId;
+      touchPtr[act] = ev.pointerId; // il tocco nuovo sostituisce sempre quello vecchio
       try { btn.setPointerCapture(ev.pointerId); } catch (_) {}
       touchState[act] = true;
       btn.classList.add('pressed');
       vibrateShort();
     });
     const releaseBtn = (ev) => {
-      if (ev.pointerId !== activePtr) return;
-      ev.preventDefault();
-      activePtr = null;
+      if (ev.pointerId !== touchPtr[act]) return;
+      if (ev.cancelable) ev.preventDefault();
+      touchPtr[act] = null;
       touchState[act] = false;
       btn.classList.remove('pressed');
     };
     btn.addEventListener('pointerup', releaseBtn);
     btn.addEventListener('pointercancel', releaseBtn);
+    btn.addEventListener('lostpointercapture', releaseBtn);
   });
 
   // Block double-tap zoom / long-press / rubber-band scroll on canvas & touch controls
