@@ -1932,20 +1932,58 @@
         const wy = ey + (hy - ey) * 0.72;
         drawSeg(wx, wy, hx, hy, 11, c.accent);
       }
-      // Fist / fighting glove
+      // Fist ("B - nocche"): rounded square oriented along forearm, 3 knuckle notches, lower shadow, >=2.5px outline
       const r = fistSize || 8.5;
+      const fw = r * 2.0;
+      const fh = r * 1.75;
+      const frad = fh * 0.35;
+      const fAng = Math.atan2(hy - ey, hx - ex);
+
+      ctx.save();
+      ctx.translate(hx, hy);
+      ctx.rotate(fAng + Math.PI / 2);
+
+      const traceFist = () => {
+        ctx.beginPath();
+        ctx.roundRect(-fw / 2, -fh / 2, fw, fh, frad);
+      };
+
+      traceFist();
       ctx.fillStyle = highlight ? c.accent : c.skin;
+      ctx.fill();
+
+      // Clipped interior: lower shadow band, knuckle ridge highlight, 3 dark finger notches
+      ctx.save();
+      ctx.clip();
+      // Lower shadow band (wrist/base side, matches body cel-shading)
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
+      ctx.fillRect(-fw / 2 - 2, fh * 0.16, fw + 4, fh * 0.42);
+      // Upper knuckle highlight (stronger when move is highlighted/active)
+      ctx.fillStyle = highlight ? 'rgba(255, 255, 255, 0.46)' : 'rgba(255, 255, 255, 0.30)';
+      ctx.fillRect(-fw / 2 - 2, -fh / 2, fw + 4, fh * 0.24);
+      // 3 dark knuckle notches (~40% of fist height, >= 2px wide for 667x330 phone readability)
+      ctx.strokeStyle = '#111';
+      ctx.lineWidth = r >= 10 ? 2.2 : 2.05;
+      ctx.lineCap = 'round';
+      for (const nxFrac of [-0.25, 0, 0.25]) {
+        const kx = fw * nxFrac;
+        ctx.beginPath();
+        ctx.moveTo(kx, -fh / 2);
+        ctx.lineTo(kx, -fh / 2 + fh * 0.40);
+        ctx.stroke();
+      }
+      if (f.flashTimer > 0) {
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+        ctx.fillRect(-fw / 2 - 2, -fh / 2 - 2, fw + 4, fh + 4);
+      }
+      ctx.restore();
+
+      // Crisp comic outline (>= 2.5px)
+      traceFist();
       ctx.strokeStyle = '#111';
       ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(hx, hy, r, 0, Math.PI * 2);
-      ctx.fill();
       ctx.stroke();
-      // Knuckle highlight
-      ctx.fillStyle = 'rgba(255,255,255,0.38)';
-      ctx.beginPath();
-      ctx.arc(hx + r * 0.25, hy - r * 0.25, r * 0.34, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.restore();
     };
 
     const hipY = -64 + crouchOff + bob;
