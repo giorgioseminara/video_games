@@ -70,7 +70,7 @@
       // non è sul mento (0.56), che in 3/4 sta più avanti: 0.42 porta l'asse collo-cranio
       // sull'asse del busto (regolato a occhio in gioco; 0.49 lasciava la testa ~3 px indietro).
       headAxisDeg: 5,
-      chinU: 0.40,
+      chinU: 0.35,
       chinV: 0.773
     }),
     rosso: makeRosterEntry('rosso', 'calonno', {
@@ -83,7 +83,7 @@
       accessories: ['armband'],
       headFacing: -1,
       headAxisDeg: -14.5,
-      chinU: 0.59,
+      chinU: 0.65,
       chinV: 0.779
     }),
     calonno_3: makeRosterEntry('calonno_3', 'calonno', {
@@ -97,7 +97,7 @@
       accessories: ['chain'],
       headFacing: -1,
       headAxisDeg: 0,
-      chinU: 0.57,
+      chinU: 0.60,
       chinV: 0.771
     }),
     fauni_4: makeRosterEntry('fauni_4', 'fauni', {
