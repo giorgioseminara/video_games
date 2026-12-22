@@ -4707,13 +4707,18 @@
     peer.on('error', (err) => setNetStatus(netErrorText(err)));
   }
 
+  // ?relay=1 forza WebRTC a passare dal server TURN (per verificare il ponte su reti locali).
+  const FORCE_RELAY = new URLSearchParams(location.search).get('relay') === '1';
+
   // Server ICE: STUN per le connessioni dirette + eventuale TURN da js/net-config.js
   // (necessario quando i due giocatori sono su reti che non si vedono, es. 4G e Wi-Fi).
   function peerOptions() {
     const ice = (window.QF && Array.isArray(QF.ICE_SERVERS) && QF.ICE_SERVERS.length)
       ? QF.ICE_SERVERS
       : [{ urls: 'stun:stun.l.google.com:19302' }];
-    return { config: { iceServers: ice } };
+    const config = { iceServers: ice };
+    if (FORCE_RELAY) config.iceTransportPolicy = 'relay';
+    return { config };
   }
 
   function hasTurn() {

@@ -1,20 +1,29 @@
 // Server ICE per il gioco online (WebRTC via PeerJS).
 //
 // STUN basta quando i due giocatori sono sulla stessa rete o su reti domestiche "normali".
-// Per collegare reti che non si vedono direttamente (es. telefono in 4G e PC sul Wi-Fi,
-// reti aziendali o scolastiche) serve anche un server TURN, che fa da ponte.
+// TURN (Metered, piano gratuito) fa da ponte tra reti che non si vedono direttamente,
+// es. telefono in 4G e PC sul Wi-Fi. Dettagli in TURN-SETUP.md.
 //
-// I server TURN gratuiti inclusi in PeerJS (eu-0/us-0.turn.peerjs.com) e openrelay.metered.ca
-// non esistono più (verificato il 20/12/2026). Per aggiungerne uno, crea un account gratuito
-// presso un fornitore TURN e incolla qui le credenziali, ad esempio:
-//
-//   { urls: 'turn:<host-del-fornitore>:3478', username: '<utente>', credential: '<password>' },
-//   { urls: 'turns:<host-del-fornitore>:443?transport=tcp', username: '<utente>', credential: '<password>' },
-//
-// Nota: queste credenziali finiscono nel sito pubblico. Usa un account dedicato al gioco,
-// con un limite di traffico.
+// Nota: queste credenziali finiscono nel sito pubblico. Il piano gratuito si ferma a
+// 500 MB al mese senza addebiti. Qui NON va mai messa la Secret key di Metered.
 window.QF = window.QF || {};
-QF.ICE_SERVERS = [
-  { urls: 'stun:stun.l.google.com:19302' },
-  { urls: 'stun:stun.cloudflare.com:3478' }
-];
+(function () {
+  const TURN_USER = 'f846becfbf4e5bcb7a0535bf';
+  const TURN_PASS = '1XRlVi0pf8FqtBwP';
+
+  const turn = (urls) => ({ urls, username: TURN_USER, credential: TURN_PASS });
+
+  QF.ICE_SERVERS = [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun.cloudflare.com:3478' }
+  ];
+  // Senza password si resta sul solo STUN, come prima.
+  if (TURN_PASS && TURN_PASS !== 'INCOLLA_QUI_LA_PASSWORD') {
+    QF.ICE_SERVERS.push(
+      turn('turn:global.relay.metered.ca:80'),
+      turn('turn:global.relay.metered.ca:80?transport=tcp'),
+      turn('turn:global.relay.metered.ca:443'),
+      turn('turns:global.relay.metered.ca:443?transport=tcp')
+    );
+  }
+})();
