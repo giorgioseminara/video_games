@@ -1016,16 +1016,25 @@
   };
   const TAP_MAX_AGE_MS = 300; // oltre (pausa, scheda nascosta) il tocco è vecchio e si scarta
   const taps = [{}, {}];
+  // Direzione tenuta nell'istante del tocco (1 destra, -1 sinistra): serve al salto diagonale
+  function heldDir(slot) {
+    const right = slot === 0 ? (keys.KeyD || touchState.right) : keys.ArrowRight;
+    const left = slot === 0 ? (keys.KeyA || touchState.left) : keys.ArrowLeft;
+    return (right ? 1 : 0) - (left ? 1 : 0);
+  }
   function noteTap(slot, act) {
     const now = performance.now();
-    taps[slot][act] = { t: now, inStop: now < hitStopUntil };
+    taps[slot][act] = { t: now, inStop: now < hitStopUntil, dir: act === 'up' ? heldDir(slot) : 0 };
   }
   function takeTaps(slot, sharedSinglePlayer) {
     const now = performance.now();
     const out = {};
     for (const s of (sharedSinglePlayer ? [0, 1] : [slot])) {
       for (const act in taps[s]) {
-        if (now - taps[s][act].t <= TAP_MAX_AGE_MS) out[act] = taps[s][act].inStop ? 'stop' : true;
+        if (now - taps[s][act].t <= TAP_MAX_AGE_MS) {
+          out[act] = taps[s][act].inStop ? 'stop' : true;
+          if (act === 'up') out.upDir = taps[s][act].dir;
+        }
         delete taps[s][act];
       }
     }
@@ -1401,7 +1410,16 @@
   const CPU_BUFFER_WINDOW = 0.14;
   // Un tasto premuto nel fermo-immagine di un colpo a segno vale fino alla fine della mossa in corso
   const HITSTOP_BUFFER_BONUS = 0.2;
+  // Dopo lo stacco, per quanto una direzione premuta in ritardo rende ancora diagonale il salto
+  const JUMP_DIR_GRACE = 0.12;
+  const JUMP_VX = 330;
+  const inputDir = (inp) => (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
   function feedBuffer(f, inp) {
+    // Direzione del salto: si ricorda insieme a "su", e si aggiorna finché il salto non parte
+    const upWaiting = hasBuffered(f, 'up');
+    const upPressed = (inp.up && !f.prevInput.up) || !!(inp.taps && inp.taps.up);
+    const jumpDir = inputDir(inp) || (inp.taps && inp.taps.upDir) || 0;
+    if (jumpDir ? (upWaiting || upPressed) : (upPressed && !upWaiting)) f.jumpDir = jumpDir;
     const pressed = (act) => (inp[act] && !f.prevInput[act]) || !!(inp.taps && inp.taps[act]);
     for (const act of ['punch', 'kick', 'special', 'up']) {
       if (pressed(act)) {
@@ -1560,7 +1578,11 @@
     } else if (onGround) {
       if (consumeBuffer(f, 'up')) {
         f.vy = -940;
-        f.vx = (inp.right ? 1 : inp.left ? -1 : 0) * 330;
+        const jumpDir = inputDir(inp) || f.jumpDir || 0;
+        f.vx = jumpDir * JUMP_VX;
+        f.jumpDir = 0;
+        const isCpu = mode === 'cpu' && f.slot === 1;
+        f.jumpGraceUntil = (jumpDir || isCpu) ? 0 : gameTime + JUMP_DIR_GRACE;
         f.state = 'jump';
         f.stateTime = 0;
         f.squashX = 0.82; f.squashY = 1.24;
@@ -1578,6 +1600,9 @@
         f.vx = 0;
         f.state = 'idle';
       }
+    } else if (f.state === 'jump' && gameTime <= (f.jumpGraceUntil || 0) && inputDir(inp)) {
+      f.vx = inputDir(inp) * JUMP_VX;
+      f.jumpGraceUntil = 0;
     }
 
     applyPhysics(f, dt);
@@ -5385,6 +5410,7 @@
         const diff = (cnts[i] - remoteGuestCnts[i]) & 0xff;
         if (diff > 0 && diff < 16) {
           fighters[1].buffer[acts[i]] = gameTime + ((mask & 128) || performance.now() < hitStopUntil ? HITSTOP_BUFFER_BONUS : 0);
+          if (acts[i] === 'up') fighters[1].jumpDir = inputDir(unpackInput(mask));
           if (acts[i] === 'punch') fighters[1].punchWithDown = !!(mask & 8);
           if (acts[i] === 'special') fighters[1].specialFromMotion = false;
         }
@@ -5411,6 +5437,8 @@
     const tapped = isHeld ? {} : localInp.taps;
     const tapMask = (tapped.up ? 4 : 0) | (tapped.punch ? 16 : 0) | (tapped.kick ? 32 : 0) | (tapped.special ? 64 : 0);
     // Bitmask: 1=L, 2=R, 4=U, 8=D, 16=P, 32=K, 64=S, 128=tocco nel fermo-immagine
+    // Tocco diagonale già rilasciato: manda comunque la direzione insieme al salto
+    const tapDirMask = (tapped.up && !(mask & 3)) ? (tapped.upDir > 0 ? 2 : tapped.upDir < 0 ? 1 : 0) : 0;
     if (Object.values(tapped).includes('stop')) guestStopTapUntil = now + 100;
     const rising = (mask & ~guestPrevRawMask) | tapMask;
     if (rising & 16) guestBtnCnts[0] = (guestBtnCnts[0] + 1) & 0xff;
@@ -5446,7 +5474,7 @@
       const firstKey = netInSendTimes.keys().next().value;
       netInSendTimes.delete(firstKey);
     }
-    conn.send(encodeBinaryInput(netGen, netInSeq, netLastHostMs, mask | (now < guestStopTapUntil ? 128 : 0), guestBtnCnts));
+    conn.send(encodeBinaryInput(netGen, netInSeq, netLastHostMs, mask | tapDirMask | (now < guestStopTapUntil ? 128 : 0), guestBtnCnts));
   }
 
   function encodeBinarySnapshot() {
@@ -6514,9 +6542,10 @@
     }
 
     const deg = Math.atan2(dy, dx) * (180 / Math.PI); // -180..180 (0=right, -90=up, 90=down)
-    touchState.right = (deg >= -67.5 && deg <= 67.5);
+    // Verso l'alto le diagonali sono un po' più larghe: "su" puro occupa 35 gradi
+    touchState.right = (deg >= -72.5 && deg <= 67.5);
     touchState.down  = (deg >= 22.5 && deg <= 157.5);
-    touchState.left  = (deg >= 112.5 || deg <= -112.5);
+    touchState.left  = (deg >= 112.5 || deg <= -107.5);
     touchState.up    = (deg <= -22.5 && deg >= -157.5);
 
     const newMask = (touchState.left ? 1 : 0) | (touchState.right ? 2 : 0) | (touchState.up ? 4 : 0) | (touchState.down ? 8 : 0);
