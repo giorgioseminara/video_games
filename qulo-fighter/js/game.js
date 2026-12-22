@@ -105,6 +105,7 @@
       accessories: ['chain'],
       headFacing: -1,
       headAxisDeg: 0,
+      portraitScale: 1.04,
       chinU: 0.60,
       chinV: 0.771
     }),
@@ -230,7 +231,7 @@
       accessories: ['chain'],
       headFacing: -1,
       headScale: 1.04,
-      portraitScale: 1.05,
+      portraitScale: 1.00,
       portraitOffsetY: 0, // + = giù, - = su (frazione del riquadro)
       headAxisDeg: 0,
       chinU: 0.56,
@@ -267,6 +268,20 @@
     }
     return audioCtx;
   }
+  // Sample audio reali (CC0) caricati in AudioBuffer per zero latenza anche su iOS/Android
+  const sfxBuffers = Object.create(null);
+  const sfxLoading = Object.create(null);
+  function preloadSfxSample(key, url) {
+    if (sfxBuffers[key] || sfxLoading[key]) return;
+    const ac = ensureAudio();
+    if (!ac) return;
+    sfxLoading[key] = true;
+    fetch(url)
+      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject()))
+      .then((ab) => ac.decodeAudioData(ab))
+      .then((buf) => { sfxBuffers[key] = buf; })
+      .catch(() => { sfxLoading[key] = false; });
+  }
   // Sblocco per Safari: va fatto alla fine del gesto (dito che si stacca, clic, tasto),
   // suonando un buffer muto la prima volta.
   function unlockAudio() {
@@ -281,6 +296,7 @@
         audioUnlocked = true;
       } catch (_) {}
     }
+    preloadSfxSample('jump_molla', 'assets/sfx/boing_ciondolo.mp3');
   }
   function playSfx(type) {
     const ac = ensureAudio();
@@ -556,60 +572,22 @@
         n2.start(now + off);
       });
     } else if (type === 'jump_molla') {
-      // Suono salto cartoon molla molto marcato ("BOOOING-oing-oing!")
-      const dur = 0.65;
-
-      // 1. Corpo principale metallico/elastico (sawtooth + filtro risonante tipo molla/scacciapensieri)
-      const osc = ac.createOscillator();
-      const lfo = ac.createOscillator();
-      const lfoGain = ac.createGain();
-      const lp = ac.createBiquadFilter();
-
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(110, now);
-      osc.frequency.exponentialRampToValueAtTime(580, now + 0.14);
-      osc.frequency.exponentialRampToValueAtTime(340, now + dur);
-
-      lfo.type = 'sine';
-      lfo.frequency.setValueAtTime(13, now);
-      lfo.frequency.linearRampToValueAtTime(17, now + dur);
-      lfoGain.gain.setValueAtTime(220, now);
-      lfoGain.gain.exponentialRampToValueAtTime(32, now + dur);
-      lfo.connect(lfoGain);
-      lfoGain.connect(osc.frequency);
-
-      lp.type = 'lowpass';
-      lp.Q.setValueAtTime(6.0, now);
-      lp.frequency.setValueAtTime(650, now);
-      lp.frequency.exponentialRampToValueAtTime(2400, now + 0.14);
-      lp.frequency.exponentialRampToValueAtTime(900, now + dur);
-
-      g.gain.setValueAtTime(0.01, now);
-      g.gain.linearRampToValueAtTime(0.32, now + 0.015);
-      g.gain.setValueAtTime(0.28, now + 0.24);
-      g.gain.exponentialRampToValueAtTime(0.001, now + dur);
-
-      osc.connect(lp);
-      lp.connect(g);
-      osc.start(now); lfo.start(now);
-      osc.stop(now + dur); lfo.stop(now + dur);
-
-      // 2. Sub-corpo caldo (triangle) sincronizzato allo stesso LFO per dare pancia al "BOOOING"
-      const sub = ac.createOscillator();
-      const subG = ac.createGain();
-      sub.type = 'triangle';
-      sub.frequency.setValueAtTime(110, now);
-      sub.frequency.exponentialRampToValueAtTime(520, now + 0.14);
-      sub.frequency.exponentialRampToValueAtTime(300, now + dur);
-      lfoGain.connect(sub.frequency);
-
-      subG.gain.setValueAtTime(0.01, now);
-      subG.gain.linearRampToValueAtTime(0.26, now + 0.015);
-      subG.gain.exponentialRampToValueAtTime(0.001, now + dur);
-      sub.connect(subG);
-      subG.connect(ac.destination);
-      sub.start(now);
-      sub.stop(now + dur);
+      // Boing cartoon reale (CC0 — BigSoundBank #3, velocità normale)
+      const buf = sfxBuffers.jump_molla;
+      if (buf) {
+        const src = ac.createBufferSource();
+        src.buffer = buf;
+        g.gain.setValueAtTime(0.75, now);
+        src.connect(g);
+        src.start(now);
+      } else {
+        preloadSfxSample('jump_molla', 'assets/sfx/boing_ciondolo.mp3');
+        try {
+          const a = new Audio('assets/sfx/boing_ciondolo.mp3');
+          a.volume = 0.75;
+          a.play().catch(() => {});
+        } catch (_) {}
+      }
     } else if (type === 'special_granita') {
       // Suono "farinoso" / granuloso della granita (raschiamento ghiaccio tritato + cristalli croccanti)
       const dur = 0.36;
