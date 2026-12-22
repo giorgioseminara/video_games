@@ -1007,7 +1007,33 @@
   // su iPhone il rilascio può non arrivare mai (notifiche, Centro di Controllo, rotazione, pausa).
   const touchPtr = { dpad: null, punch: null, kick: null, special: null };
 
+  // Tocchi registrati nell'istante in cui avvengono: la simulazione li raccoglie al passo successivo,
+  // così un tocco breve non si perde nel fermo-immagine dei colpi o tra due fotogrammi.
+  const TAP_KEYS = {
+    KeyF: [0, 'punch'], KeyG: [0, 'kick'], KeyH: [0, 'special'], KeyW: [0, 'up'],
+    KeyJ: [1, 'punch'], Numpad1: [1, 'punch'], KeyK: [1, 'kick'], Numpad2: [1, 'kick'],
+    KeyL: [1, 'special'], Numpad3: [1, 'special'], ArrowUp: [1, 'up']
+  };
+  const TAP_MAX_AGE_MS = 300; // oltre (pausa, scheda nascosta) il tocco è vecchio e si scarta
+  const taps = [{}, {}];
+  function noteTap(slot, act) {
+    const now = performance.now();
+    taps[slot][act] = { t: now, inStop: now < hitStopUntil };
+  }
+  function takeTaps(slot, sharedSinglePlayer) {
+    const now = performance.now();
+    const out = {};
+    for (const s of (sharedSinglePlayer ? [0, 1] : [slot])) {
+      for (const act in taps[s]) {
+        if (now - taps[s][act].t <= TAP_MAX_AGE_MS) out[act] = taps[s][act].inStop ? 'stop' : true;
+        delete taps[s][act];
+      }
+    }
+    return out;
+  }
+
   window.addEventListener('keydown', (e) => {
+    if (!e.repeat && TAP_KEYS[e.code]) noteTap(TAP_KEYS[e.code][0], TAP_KEYS[e.code][1]);
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
       if (document.activeElement.tagName !== 'INPUT') e.preventDefault();
     }
@@ -1062,6 +1088,7 @@
     if (gp) {
       for (const k in inp) inp[k] = inp[k] || gp[k];
     }
+    inp.taps = takeTaps(slot, sharedSinglePlayer);
     return inp;
   }
 
@@ -1368,11 +1395,21 @@
   }
 
   // --- BUFFERING HELPERS ---
-  const BUFFER_WINDOW = 0.14;
+  // Per quanto si ricorda un tasto premuto durante un'altra mossa. La CPU tiene il valore breve,
+  // così la difficoltà non cambia.
+  const BUFFER_WINDOW = 0.25;
+  const CPU_BUFFER_WINDOW = 0.14;
+  // Un tasto premuto nel fermo-immagine di un colpo a segno vale fino alla fine della mossa in corso
+  const HITSTOP_BUFFER_BONUS = 0.2;
   function feedBuffer(f, inp) {
+    const pressed = (act) => (inp[act] && !f.prevInput[act]) || !!(inp.taps && inp.taps[act]);
     for (const act of ['punch', 'kick', 'special', 'up']) {
-      if (inp[act] && !f.prevInput[act]) {
-        f.buffer[act] = gameTime;
+      if (pressed(act)) {
+        const until = gameTime + (inp.taps && inp.taps[act] === 'stop' ? HITSTOP_BUFFER_BONUS : 0);
+        // Non accorciare una pressione già registrata più a lungo (tocchi del guest nel fermo-immagine)
+        f.buffer[act] = Math.max(f.buffer[act] || 0, until);
+        if (act === 'punch') f.punchWithDown = !!inp.down;
+        if (act === 'special') f.specialFromMotion = false;
       }
     }
     // Track quarter-circle forward (Down -> Forward + Punch = Special)
@@ -1381,11 +1418,12 @@
     else if (fwd) f.dirHistory.push({ d: 'F', t: gameTime });
     while (f.dirHistory.length > 0 && gameTime - f.dirHistory[0].t > 0.25) f.dirHistory.shift();
 
-    if (inp.punch && !f.prevInput.punch) {
+    if (pressed('punch')) {
       const hasD = f.dirHistory.some(h => h.d === 'D');
       const hasF = f.dirHistory.some(h => h.d === 'F');
       if (hasD && hasF) {
         f.buffer.special = gameTime;
+        f.specialFromMotion = true;
         f.dirHistory.length = 0;
       }
     }
@@ -1393,11 +1431,25 @@
   }
 
   function consumeBuffer(f, act) {
-    if (f.buffer[act] !== undefined && gameTime - f.buffer[act] <= BUFFER_WINDOW) {
+    if (hasBuffered(f, act)) {
       delete f.buffer[act];
       return true;
     }
     return false;
+  }
+
+  function hasBuffered(f, act) {
+    const win = (mode === 'cpu' && f.slot === 1) ? CPU_BUFFER_WINDOW : BUFFER_WINDOW;
+    return f.buffer[act] !== undefined && gameTime - f.buffer[act] <= win;
+  }
+
+  // SPEC premuto con la barra insufficiente: avvisa chi l'ha premuto invece di non fare nulla
+  let lastNoMeterMs = 0;
+  function showNoMeter(f) {
+    const now = performance.now();
+    if (now - lastNoMeterMs < 600) return;
+    lastNoMeterMs = now;
+    spawnPopup(f.x, f.y - 205, 'BARRA SCARICA!', '#9fb4c8');
   }
 
   // --- FIGHTER UPDATE ---
@@ -1492,11 +1544,17 @@
     }
 
     // Neutral states: check buffered attacks first
-    if (consumeBuffer(f, 'special') && f.meter >= MOVES.special.cost && onGround) {
+    const lowMeter = f.meter < MOVES.special.cost;
+    if (lowMeter && consumeBuffer(f, 'special')) {
+      const isLocalHuman = mode === '2p' || f.slot === 0;
+      if (isLocalHuman && !f.specialFromMotion) showNoMeter(f);
+    }
+    // In aria SPEC resta in memoria e parte all'atterraggio, se è ancora recente
+    if (!lowMeter && onGround && consumeBuffer(f, 'special')) {
       f.meter -= MOVES.special.cost;
       startAttack(f, 'special');
     } else if (consumeBuffer(f, 'punch')) {
-      startAttack(f, inp.down && onGround ? 'uppercut' : 'punch');
+      startAttack(f, (inp.down || f.punchWithDown) && onGround ? 'uppercut' : 'punch');
     } else if (consumeBuffer(f, 'kick')) {
       startAttack(f, 'kick');
     } else if (onGround) {
@@ -4653,6 +4711,7 @@
   let remoteGuestCnts = [0, 0, 0, 0];
   let remoteGuestCntInit = false;
   let guestRepeatLeft = 0;
+  let guestStopTapUntil = 0; // tocco dato nel fermo-immagine visto dal guest: lo segnala all'host (bit 128)
   let lastGuestInSend = 0;
   // Diagnostica (?net=1)
   const SHOW_NET_HUD = new URLSearchParams(location.search).get('net') === '1';
@@ -5325,7 +5384,9 @@
       for (let i = 0; i < 4; i++) {
         const diff = (cnts[i] - remoteGuestCnts[i]) & 0xff;
         if (diff > 0 && diff < 16) {
-          fighters[1].buffer[acts[i]] = gameTime;
+          fighters[1].buffer[acts[i]] = gameTime + ((mask & 128) || performance.now() < hitStopUntil ? HITSTOP_BUFFER_BONUS : 0);
+          if (acts[i] === 'punch') fighters[1].punchWithDown = !!(mask & 8);
+          if (acts[i] === 'special') fighters[1].specialFromMotion = false;
         }
         remoteGuestCnts[i] = cnts[i];
       }
@@ -5344,15 +5405,24 @@
   function sendGuestInput(force) {
     if (!conn || !conn.open || netPhase !== 'match') return;
     const now = performance.now();
-    const mask = (pausedByPortrait || pausedByMenu) ? 0 : packInput(readLocalInput(0, true));
-    // Bitmask: 1=L, 2=R, 4=U, 8=D, 16=P, 32=K, 64=S
-    const rising = mask & ~guestPrevRawMask;
+    const localInp = readLocalInput(0, true);
+    const isHeld = pausedByPortrait || pausedByMenu;
+    const mask = isHeld ? 0 : packInput(localInp);
+    const tapped = isHeld ? {} : localInp.taps;
+    const tapMask = (tapped.up ? 4 : 0) | (tapped.punch ? 16 : 0) | (tapped.kick ? 32 : 0) | (tapped.special ? 64 : 0);
+    // Bitmask: 1=L, 2=R, 4=U, 8=D, 16=P, 32=K, 64=S, 128=tocco nel fermo-immagine
+    if (Object.values(tapped).includes('stop')) guestStopTapUntil = now + 100;
+    const rising = (mask & ~guestPrevRawMask) | tapMask;
     if (rising & 16) guestBtnCnts[0] = (guestBtnCnts[0] + 1) & 0xff;
     if (rising & 32) guestBtnCnts[1] = (guestBtnCnts[1] + 1) & 0xff;
     if (rising & 64) guestBtnCnts[2] = (guestBtnCnts[2] + 1) & 0xff;
     if (rising & 4)  guestBtnCnts[3] = (guestBtnCnts[3] + 1) & 0xff;
 
-    const changed = mask !== guestPrevRawMask;
+    if ((rising & 64) && roundPhase === 'fight' && fighters[1] && fighters[1].meter < MOVES.special.cost) {
+      showNoMeter(fighters[1]);
+    }
+
+    const changed = mask !== guestPrevRawMask || tapMask !== 0;
     guestPrevRawMask = mask;
 
     let shouldSend = !!force;
@@ -5376,7 +5446,7 @@
       const firstKey = netInSendTimes.keys().next().value;
       netInSendTimes.delete(firstKey);
     }
-    conn.send(encodeBinaryInput(netGen, netInSeq, netLastHostMs, mask, guestBtnCnts));
+    conn.send(encodeBinaryInput(netGen, netInSeq, netLastHostMs, mask | (now < guestStopTapUntil ? 128 : 0), guestBtnCnts));
   }
 
   function encodeBinarySnapshot() {
@@ -6450,6 +6520,7 @@
     touchState.up    = (deg <= -22.5 && deg >= -157.5);
 
     const newMask = (touchState.left ? 1 : 0) | (touchState.right ? 2 : 0) | (touchState.up ? 4 : 0) | (touchState.down ? 8 : 0);
+    if (touchState.up && !(prevMask & 4)) noteTap(0, 'up');
     if (newMask !== prevMask && newMask !== 0) vibrateShort();
 
     const clampDist = Math.min(1, dist / radius);
@@ -6489,6 +6560,7 @@
       touchPtr[act] = ev.pointerId; // il tocco nuovo sostituisce sempre quello vecchio
       try { btn.setPointerCapture(ev.pointerId); } catch (_) {}
       touchState[act] = true;
+      noteTap(0, act);
       btn.classList.add('pressed');
       vibrateShort();
     });
