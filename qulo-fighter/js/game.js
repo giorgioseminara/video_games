@@ -1454,6 +1454,7 @@
         f.moveHitDone = true;
         const projKind = f.cfg.projKind;
         projectiles.push({
+          id: (nextProjId = (nextProjId % 65535) + 1),
           owner: f.slot,
           x: f.x + f.facing * 54,
           y: f.y - 114,
@@ -4521,11 +4522,12 @@
           accum -= FIXED_DT;
         }
         if (mode === 'net-host') {
-          sendHostSnapshot();
+          sendHostSnapshot(false);
           if (roundPhase === 'over') tickOnlinePostSync();
         }
       } else if (mode === 'net-guest') {
-        sendGuestInput();
+        sendGuestInput(false);
+        renderGuestInterpolated(now);
         if (roundPhase === 'over') tickOnlinePostSync();
         // Local particle animation on guest
         for (let i = particles.length - 1; i >= 0; i--) {
@@ -4622,8 +4624,181 @@
       try { peer.reconnect(); } catch (_) {}
     }
   });
-  let netEventsQueue = [];
+  let netEventsRing = [];
+  let nextNetEventId = 1;
+  let nextProjId = 0;
   let lastNetSend = 0;
+  let netSnapSeq = 0;
+  let netLastSnapSeq = 0;
+  let netInSeq = 0;
+  let netLastInSeq = 0;
+  let netHostStartMs = 0;
+  let netLastHostMs = 0;
+  let netInSendTimes = new Map();
+  let netSeenEventIds = new Set();
+  let netMaxSeenEventId = 0;
+  let netSnapBuf = [];
+  let netClockOffsetMs = 0;
+  let netClockInit = false;
+  let netLastRttMs = 0;
+  let netRttMs = 0;
+  let netJitterMs = 0;
+  let netLastArrivalDelta = 0;
+  let netLastSnapRecvMs = 0;
+  let netLastMetaKey = '';
+  let netLastMetaSendMs = 0;
+  // Guest input event-driven + 3x repeat + 10Hz steady
+  let guestPrevRawMask = 0;
+  let guestBtnCnts = [0, 0, 0, 0]; // punch, kick, special, up (mod 256)
+  let remoteGuestCnts = [0, 0, 0, 0];
+  let remoteGuestCntInit = false;
+  let guestRepeatLeft = 0;
+  let lastGuestInSend = 0;
+  // Diagnostica (?net=1)
+  const SHOW_NET_HUD = new URLSearchParams(location.search).get('net') === '1';
+  let netSnapCountWindow = 0;
+  let netSnapRateHz = 0;
+  let netDiagLastSnapTick = 0;
+  let netDiagLastBytes = 0;
+  let netDiagLastStatsMs = 0;
+  let netDiagKbps = 0;
+  let netDiagConnType = '-';
+  let netDiagEl = null;
+
+  const SNAP_INTERVAL_MS = 1000 / 30;
+  const GUEST_REPEAT_INTERVAL_MS = 25;
+  const GUEST_IDLE_INTERVAL_MS = 100;
+  const META_REPEAT_MS = 1000;
+  const BIN_TAG_SNAP = 1;
+  const BIN_TAG_INPUT = 2;
+  const PHASE_LIST = ['intro', 'fight', 'ko', 'over'];
+  const STATE_LIST = ['idle', 'walk', 'crouch', 'jump', 'attack', 'block', 'hitstun', 'ko', 'victory'];
+  const MOVE_LIST = [null, 'punch', 'kick', 'uppercut', 'special'];
+  const EVENT_TYPES = ['hit', 'special', 'round', 'heal'];
+  const PROJ_KINDS = [];
+  const PROJ_STYLE_BY_KIND = {};
+  for (const rk of ROSTER_KEYS) {
+    const c = ROSTER[rk];
+    if (c && c.projKind && !PROJ_STYLE_BY_KIND[c.projKind]) {
+      PROJ_KINDS.push(c.projKind);
+      PROJ_STYLE_BY_KIND[c.projKind] = { color: c.projColor, core: c.projCore };
+    }
+  }
+
+  function resetNetStreamState(resetSeqs) {
+    if (resetSeqs) {
+      netSnapSeq = 0;
+      netLastSnapSeq = 0;
+      netInSeq = 0;
+      netLastInSeq = 0;
+      nextNetEventId = 1;
+      netHostStartMs = performance.now();
+      netInSendTimes.clear();
+      netSeenEventIds.clear();
+      netMaxSeenEventId = 0;
+      netRttMs = 0;
+      netLastRttMs = 0;
+      netJitterMs = 0;
+      guestBtnCnts = [0, 0, 0, 0];
+      remoteGuestCnts = [0, 0, 0, 0];
+      remoteGuestCntInit = false;
+    }
+    netEventsRing = [];
+    netSnapBuf = [];
+    netClockInit = false;
+    netLastSnapRecvMs = 0;
+    netLastMetaKey = '';
+    netLastMetaSendMs = 0;
+    lastNetSend = 0;
+    lastGuestInSend = 0;
+    guestRepeatLeft = 0;
+    guestPrevRawMask = 0;
+    remoteGuestMask = 0;
+  }
+
+  function updateRttSample(rtt) {
+    if (!(rtt >= 0 && rtt < 5000)) return;
+    if (netRttMs === 0) {
+      netRttMs = rtt;
+    } else {
+      const diff = Math.abs(rtt - netLastRttMs);
+      netJitterMs += (diff - netJitterMs) * 0.125;
+      netRttMs += (rtt - netRttMs) * 0.15;
+    }
+    netLastRttMs = rtt;
+  }
+
+  if (SHOW_NET_HUD) {
+    netDiagEl = document.createElement('div');
+    netDiagEl.id = 'net-diag-hud';
+    netDiagEl.style.cssText = 'position:fixed;bottom:4px;left:4px;z-index:9999;background:rgba(10,9,20,0.86);color:#7dffb3;border:1px solid rgba(125,255,179,0.4);font:600 11px/1.35 monospace;padding:3px 7px;border-radius:4px;pointer-events:none;white-space:nowrap;';
+    netDiagEl.style.display = 'none';
+    document.body.appendChild(netDiagEl);
+    setInterval(async () => {
+      if (!netDiagEl) return;
+      if (!isNetMode() || !conn || !conn.open) {
+        netDiagEl.style.display = 'none';
+        netDiagLastStatsMs = 0;
+        return;
+      }
+      netDiagEl.style.display = 'block';
+      const now = performance.now();
+      if (netDiagLastSnapTick) {
+        const dtS = (now - netDiagLastSnapTick) / 1000;
+        if (dtS > 0.1) netSnapRateHz = Math.round(netSnapCountWindow / dtS);
+      }
+      netSnapCountWindow = 0;
+      netDiagLastSnapTick = now;
+      const pc = conn.peerConnection;
+      if (pc) {
+        try {
+          const stats = await pc.getStats();
+          let selPairId = null;
+          let transportBytes = -1;
+          const pairs = {};
+          const cands = {};
+          stats.forEach(r => {
+            if (r.type === 'transport') {
+              if (r.selectedCandidatePairId) selPairId = r.selectedCandidatePairId;
+              if (typeof r.bytesSent === 'number' || typeof r.bytesReceived === 'number') {
+                transportBytes = (r.bytesSent || 0) + (r.bytesReceived || 0);
+              }
+            } else if (r.type === 'local-candidate' || r.type === 'remote-candidate') {
+              cands[r.id] = r;
+            } else if (r.type === 'candidate-pair') {
+              pairs[r.id] = r;
+            }
+          });
+          let pair = selPairId ? pairs[selPairId] : null;
+          if (!pair) {
+            for (const id in pairs) {
+              const r = pairs[id];
+              if (r.nominated || r.state === 'succeeded') {
+                if (!pair || ((r.bytesSent || 0) + (r.bytesReceived || 0)) > ((pair.bytesSent || 0) + (pair.bytesReceived || 0))) {
+                  pair = r;
+                }
+              }
+            }
+          }
+          if (pair) {
+            const loc = cands[pair.localCandidateId] || {};
+            const rem = cands[pair.remoteCandidateId] || {};
+            netDiagConnType = (loc.candidateType === 'relay' || rem.candidateType === 'relay') ? 'TURN' : 'Diretto';
+            const pairBytes = (pair.bytesSent || 0) + (pair.bytesReceived || 0);
+            const totB = transportBytes >= 0 ? transportBytes : pairBytes;
+            if (netDiagLastStatsMs) {
+              const dtB = (now - netDiagLastStatsMs) / 1000;
+              if (dtB > 0.1) netDiagKbps = Math.max(0, (totB - netDiagLastBytes) / 1024 / dtB);
+            }
+            netDiagLastBytes = totB;
+            netDiagLastStatsMs = now;
+          }
+        } catch (_) {}
+      }
+      netDiagEl.textContent =
+        `PING ${Math.round(netRttMs)}ms (±${Math.round(netJitterMs)}ms) | ${netSnapRateHz} snap/s | ${netDiagKbps.toFixed(2)} KB/s | ${netDiagConnType}`;
+    }, 500);
+  }
   // Stato sincronizzato della fase online (generazione crescente decisa dall'host):
   // protegge da pacchetti persi o in ritardo su canale reliable:false.
   let netPhase = 'none'; // 'none' | 'select' | 'match'
@@ -4761,6 +4936,7 @@
     if (agreed === 'rematch') {
       netGen += 1;
       resetEndPostState();
+      resetNetStreamState(false);
       document.getElementById('end-overlay').classList.add('hidden');
       resetMatch('net-host');
       sendHostSnapshot(true);
@@ -4809,6 +4985,7 @@
     netLocalReady = false;
     netOppReady = false;
     resetEndPostState();
+    resetNetStreamState(false);
     document.getElementById('select-overlay').classList.add('hidden');
     document.getElementById('end-overlay').classList.add('hidden');
     resetMatch('net-host');
@@ -4816,7 +4993,53 @@
   }
 
   function emitNetEvent(type, data) {
-    if (mode === 'net-host') netEventsQueue.push({ type, data });
+    if (mode !== 'net-host') return;
+    const typeIdx = EVENT_TYPES.indexOf(type);
+    if (typeIdx < 0) return;
+    let x = 0, y = 0, a = 0, b = 0;
+    if (type === 'hit') {
+      x = Math.round(data.hx || 0);
+      y = Math.round(data.hy || 0);
+      a = (data.tier === 'large' ? 1 : 0) | (data.blocked ? 4 : 0) | (data.isKo ? 8 : 0);
+    } else if (type === 'special') {
+      const kIdx = PROJ_KINDS.indexOf(data && data.kind);
+      a = kIdx >= 0 ? kIdx : 255;
+      b = (data && data.slot) ? 1 : 0;
+    } else if (type === 'round') {
+      a = (data && data.roundNum) || 1;
+    } else if (type === 'heal') {
+      x = Math.round(data.x || 0);
+      y = Math.round(data.y || 0);
+      a = (data && data.slot) ? 1 : 0;
+    }
+    netEventsRing.push({ id: nextNetEventId++, ttl: 5, typeIdx, x, y, a, b });
+    if (netEventsRing.length > 24) netEventsRing.shift();
+  }
+
+  function executeNetEvent(ev) {
+    if (netSeenEventIds.has(ev.id)) return;
+    netSeenEventIds.add(ev.id);
+    if (ev.id > netMaxSeenEventId) netMaxSeenEventId = ev.id;
+    if (netSeenEventIds.size > 160) {
+      const cutoff = netMaxSeenEventId - 120;
+      for (const oldId of netSeenEventIds) {
+        if (oldId < cutoff) netSeenEventIds.delete(oldId);
+      }
+    }
+    const type = EVENT_TYPES[ev.typeIdx];
+    if (type === 'hit') {
+      const tier = (ev.a & 1) ? 'large' : 'medium';
+      const blocked = !!(ev.a & 4);
+      const isKo = !!(ev.a & 8);
+      applyHitFeedback(tier, ev.x, ev.y, blocked, isKo);
+    } else if (type === 'special') {
+      const kind = ev.a < PROJ_KINDS.length ? PROJ_KINDS[ev.a] : null;
+      playSfx(kind ? 'special_' + kind : 'special');
+    } else if (type === 'round') {
+      playSfx('round');
+    } else if (type === 'heal') {
+      applyHealFeedback(ev.x, ev.y);
+    }
   }
 
   function closeNet() {
@@ -4826,6 +5049,7 @@
     netLocalReady = false;
     netOppReady = false;
     resetEndPostState();
+    resetNetStreamState(true);
     // Chiusura voluta (MENU, nuova stanza...): tolgo prima gli ascoltatori, così l'avviso
     // "Avversario/Host disconnesso" compare solo quando è l'altro giocatore a uscire.
     if (conn) { try { conn.removeAllListeners(); conn.close(); } catch (_) {} conn = null; }
@@ -4883,6 +5107,7 @@
       c.on('open', () => {
         opened = true;
         netLastRecv = performance.now();
+        resetNetStreamState(true);
         setNetStatus('Sfidante connesso! Scelta lottatori...');
         document.getElementById('lobby-overlay').classList.add('hidden');
         document.getElementById('end-overlay').classList.add('hidden');
@@ -4892,6 +5117,10 @@
       c.on('data', (msg) => {
         if (conn === c) netLastRecv = performance.now();
         if (!msg) return;
+        if (msg instanceof ArrayBuffer || ArrayBuffer.isView(msg)) {
+          handleHostBinaryInput(msg);
+          return;
+        }
         if (msg.t === 'in' && netPhase === 'match') {
           remoteGuestMask = msg.m | 0;
         } else if (msg.t === 'gsel' && netPhase === 'select' && msg.g === netGen) {
@@ -4992,6 +5221,7 @@
         opened = true;
         clearTimeout(failTimer);
         netLastRecv = performance.now();
+        resetNetStreamState(true);
         setNetStatus('Connesso! Scelta lottatori...');
         document.getElementById('lobby-overlay').classList.add('hidden');
         document.getElementById('end-overlay').classList.add('hidden');
@@ -5001,7 +5231,13 @@
       conn.on('data', (msg) => {
         netLastRecv = performance.now();
         if (!msg) return;
-        if (msg.t === 'st') {
+        if (msg instanceof ArrayBuffer || ArrayBuffer.isView(msg)) {
+          handleGuestBinarySnapshot(msg);
+          return;
+        }
+        if (msg.t === 'meta' && mode === 'net-guest') {
+          applyGuestMeta(msg);
+        } else if (msg.t === 'st') {
           applyGuestSnapshot(msg);
         } else if (msg.t === 'sel' && mode === 'net-guest') {
           const g = typeof msg.g === 'number' ? msg.g : 0;
@@ -5043,79 +5279,520 @@
     });
   }
 
-  function sendGuestNeutralInput() {
-    if (mode === 'net-guest' && conn && conn.open) {
-      conn.send({ t: 'in', m: 0 });
+  function encodeBinaryInput(gen, seq, echoHostMs, mask, cnts) {
+    const buf = new ArrayBuffer(16);
+    const dv = new DataView(buf);
+    dv.setUint8(0, BIN_TAG_INPUT);
+    dv.setUint16(1, gen & 0xffff, true);
+    dv.setUint32(3, seq >>> 0, true);
+    dv.setUint32(7, echoHostMs >>> 0, true);
+    dv.setUint8(11, mask & 0xff);
+    dv.setUint8(12, cnts[0] & 0xff);
+    dv.setUint8(13, cnts[1] & 0xff);
+    dv.setUint8(14, cnts[2] & 0xff);
+    dv.setUint8(15, cnts[3] & 0xff);
+    return buf;
+  }
+
+  function handleHostBinaryInput(raw) {
+    if (mode !== 'net-host') return;
+    const dv = raw instanceof ArrayBuffer
+      ? new DataView(raw)
+      : new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+    if (dv.byteLength < 16 || dv.getUint8(0) !== BIN_TAG_INPUT) return;
+    const gen = dv.getUint16(1, true);
+    const seq = dv.getUint32(3, true);
+    const echoHostMs = dv.getUint32(7, true);
+    const mask = dv.getUint8(11);
+    const cnts = [dv.getUint8(12), dv.getUint8(13), dv.getUint8(14), dv.getUint8(15)];
+
+    if (seq <= netLastInSeq) return; // input duplicato o fuori ordine
+    netLastInSeq = seq;
+
+    if (echoHostMs > 0) {
+      const nowRel = Math.max(0, Math.round(performance.now() - netHostStartMs));
+      const rtt = nowRel - echoHostMs;
+      if (rtt >= 0 && rtt < 5000) updateRttSample(rtt);
+    }
+
+    if (netPhase !== 'match' || gen !== netGen) return;
+    remoteGuestMask = mask;
+    if (!remoteGuestCntInit) {
+      remoteGuestCnts = cnts.slice();
+      remoteGuestCntInit = true;
+    } else if (fighters[1]) {
+      const acts = ['punch', 'kick', 'special', 'up'];
+      for (let i = 0; i < 4; i++) {
+        const diff = (cnts[i] - remoteGuestCnts[i]) & 0xff;
+        if (diff > 0 && diff < 16) {
+          fighters[1].buffer[acts[i]] = gameTime;
+        }
+        remoteGuestCnts[i] = cnts[i];
+      }
     }
   }
 
-  function sendGuestInput() {
-    if (!conn || !conn.open) return;
-    const now = performance.now();
-    if (now - lastNetSend < 16) return;
-    lastNetSend = now;
-    if (pausedByPortrait || pausedByMenu) {
-      conn.send({ t: 'in', m: 0 });
-      return;
+  function sendGuestNeutralInput() {
+    if (mode === 'net-guest' && netPhase === 'match' && conn && conn.open) {
+      guestPrevRawMask = 0;
+      netInSeq += 1;
+      netInSendTimes.set(netInSeq, performance.now());
+      conn.send(encodeBinaryInput(netGen, netInSeq, netLastHostMs, 0, guestBtnCnts));
     }
-    const inp = readLocalInput(0, true);
-    conn.send({ t: 'in', m: packInput(inp) });
+  }
+
+  function sendGuestInput(force) {
+    if (!conn || !conn.open || netPhase !== 'match') return;
+    const now = performance.now();
+    const mask = (pausedByPortrait || pausedByMenu) ? 0 : packInput(readLocalInput(0, true));
+    // Bitmask: 1=L, 2=R, 4=U, 8=D, 16=P, 32=K, 64=S
+    const rising = mask & ~guestPrevRawMask;
+    if (rising & 16) guestBtnCnts[0] = (guestBtnCnts[0] + 1) & 0xff;
+    if (rising & 32) guestBtnCnts[1] = (guestBtnCnts[1] + 1) & 0xff;
+    if (rising & 64) guestBtnCnts[2] = (guestBtnCnts[2] + 1) & 0xff;
+    if (rising & 4)  guestBtnCnts[3] = (guestBtnCnts[3] + 1) & 0xff;
+
+    const changed = mask !== guestPrevRawMask;
+    guestPrevRawMask = mask;
+
+    let shouldSend = !!force;
+    if (changed) {
+      guestRepeatLeft = 2; // 1 invio immediato + 2 ripetizioni = 3 invii totali
+      shouldSend = true;
+    } else if (guestRepeatLeft > 0) {
+      if (now - lastGuestInSend >= GUEST_REPEAT_INTERVAL_MS) {
+        guestRepeatLeft -= 1;
+        shouldSend = true;
+      }
+    } else if (now - lastGuestInSend >= GUEST_IDLE_INTERVAL_MS) {
+      shouldSend = true;
+    }
+
+    if (!shouldSend) return;
+    lastGuestInSend = now;
+    netInSeq += 1;
+    netInSendTimes.set(netInSeq, now);
+    if (netInSendTimes.size > 64) {
+      const firstKey = netInSendTimes.keys().next().value;
+      netInSendTimes.delete(firstKey);
+    }
+    conn.send(encodeBinaryInput(netGen, netInSeq, netLastHostMs, mask, guestBtnCnts));
+  }
+
+  function encodeBinarySnapshot() {
+    const prCount = Math.min(255, projectiles.length);
+    const evCount = Math.min(255, netEventsRing.length);
+    const hasHb = healthBonus ? 1 : 0;
+    const byteLen = 20 + 28 + 1 + (hasHb ? 6 : 0) + 1 + prCount * 8 + 1 + evCount * 9;
+    const buf = new ArrayBuffer(byteLen);
+    const dv = new DataView(buf);
+    let o = 0;
+
+    dv.setUint8(o, BIN_TAG_SNAP); o += 1;
+    dv.setUint16(o, netGen & 0xffff, true); o += 2;
+    dv.setUint32(o, netSnapSeq >>> 0, true); o += 4;
+    const hostMs = Math.max(0, Math.round(performance.now() - netHostStartMs));
+    dv.setUint32(o, hostMs >>> 0, true); o += 4;
+    dv.setUint32(o, netLastInSeq >>> 0, true); o += 4;
+    dv.setUint8(o, Math.max(0, Math.min(255, Math.ceil(roundTimer)))); o += 1;
+    const rpIdx = Math.max(0, PHASE_LIST.indexOf(roundPhase));
+    dv.setUint8(o, rpIdx); o += 1;
+    dv.setUint8(o, roundNum & 0xff); o += 1;
+    dv.setInt16(o, Math.round(cameraX), true); o += 2;
+
+    for (let i = 0; i < 2; i++) {
+      const f = fighters[i];
+      dv.setInt16(o, Math.round(f.x), true); o += 2;
+      dv.setInt16(o, Math.round(f.y), true); o += 2;
+      const sIdx = Math.max(0, STATE_LIST.indexOf(f.state));
+      const mIdx = Math.max(0, MOVE_LIST.indexOf(f.moveName));
+      const flags = (f.facing > 0 ? 1 : 0) | ((sIdx & 0x0f) << 1) | ((mIdx & 0x07) << 5);
+      dv.setUint8(o, flags); o += 1;
+      dv.setUint8(o, Math.max(0, Math.min(255, Math.round(f.hp)))); o += 1;
+      dv.setUint8(o, Math.max(0, Math.min(255, Math.round(f.trailHp)))); o += 1;
+      dv.setUint8(o, Math.max(0, Math.min(255, Math.round(f.meter)))); o += 1;
+      dv.setUint8(o, f.rounds & 0xff); o += 1;
+      const stMs = Math.max(-32768, Math.min(32767, Math.round(f.stateTime * 1000)));
+      dv.setInt16(o, stMs, true); o += 2;
+      dv.setUint8(o, Math.max(0, Math.min(255, Math.round(f.flashTimer * 100)))); o += 1;
+      dv.setUint8(o, Math.max(0, Math.min(255, f.comboCount || 0))); o += 1;
+      dv.setUint8(o, Math.max(0, Math.min(255, Math.round((f.comboTimer || 0) * 100)))); o += 1;
+    }
+
+    dv.setUint8(o, hasHb); o += 1;
+    if (hasHb) {
+      dv.setInt16(o, Math.round(healthBonus.x), true); o += 2;
+      dv.setInt16(o, Math.round(healthBonus.y), true); o += 2;
+      dv.setUint16(o, Math.max(0, Math.min(65535, Math.round(healthBonus.life * 100))), true); o += 2;
+    }
+
+    dv.setUint8(o, prCount); o += 1;
+    for (let i = 0; i < prCount; i++) {
+      const p = projectiles[i];
+      dv.setUint16(o, (p.id || 0) & 0xffff, true); o += 2;
+      dv.setInt16(o, Math.round(p.x), true); o += 2;
+      dv.setInt16(o, Math.round(p.y), true); o += 2;
+      const kIdx = Math.max(0, PROJ_KINDS.indexOf(p.kind));
+      dv.setUint8(o, kIdx); o += 1;
+      dv.setUint8(o, (p.dir || 1) > 0 ? 1 : 0); o += 1;
+    }
+
+    dv.setUint8(o, evCount); o += 1;
+    for (let i = 0; i < evCount; i++) {
+      const ev = netEventsRing[i];
+      dv.setUint16(o, ev.id & 0xffff, true); o += 2;
+      dv.setUint8(o, ev.typeIdx); o += 1;
+      dv.setInt16(o, ev.x, true); o += 2;
+      dv.setInt16(o, ev.y, true); o += 2;
+      dv.setUint8(o, ev.a); o += 1;
+      dv.setUint8(o, ev.b); o += 1;
+    }
+    return buf;
+  }
+
+  function sendHostMetaIfNeeded(now, force) {
+    if (!conn || !conn.open || netPhase !== 'match' || fighters.length < 2) return;
+    const key = fighters[0].rosterKey + '|' + fighters[1].rosterKey + '|' + bannerText + '|' + bannerSub;
+    if (!force && key === netLastMetaKey && (now - netLastMetaSendMs) < META_REPEAT_MS) return;
+    netLastMetaKey = key;
+    netLastMetaSendMs = now;
+    conn.send({
+      t: 'meta',
+      g: netGen,
+      rk: [fighters[0].rosterKey, fighters[1].rosterKey],
+      bt: bannerText,
+      bs: bannerSub
+    });
   }
 
   function sendHostSnapshot(force) {
-    if (!conn || !conn.open || netPhase !== 'match') return;
+    if (!conn || !conn.open || netPhase !== 'match' || fighters.length < 2) return;
     const now = performance.now();
-    if (!force && now - lastNetSend < 18) return;
-    lastNetSend = now;
-    conn.send({
-      t: 'st',
-      g: netGen,
-      rt: Math.ceil(roundTimer),
-      rp: roundPhase,
-      rn: roundNum,
-      bt: bannerText,
-      bs: bannerSub,
-      cx: Math.round(cameraX),
-      rk: fighters.map(f => f.rosterKey), // personaggi scelti dall'host: il guest li allinea
-      f: fighters.map(f => ({
-        x: Math.round(f.x), y: Math.round(f.y), fc: f.facing,
-        hp: Math.round(f.hp), thp: Math.round(f.trailHp), mt: Math.round(f.meter),
-        r: f.rounds, s: f.state, st: +f.stateTime.toFixed(3), mn: f.moveName,
-        fl: +f.flashTimer.toFixed(2), cc: f.comboCount, ct: +f.comboTimer.toFixed(2)
-      })),
-      pr: projectiles.map(p => ({ x: Math.round(p.x), y: Math.round(p.y), d: p.dir || 1, c: p.color, cr: p.core, k: p.kind })),
-      hb: healthBonus ? { x: Math.round(healthBonus.x), y: Math.round(healthBonus.y), l: +healthBonus.life.toFixed(2) } : null,
-      ev: netEventsQueue
+    if (!force && lastNetSend > 0 && (now - lastNetSend) < SNAP_INTERVAL_MS) return;
+    if (force || lastNetSend === 0 || (now - lastNetSend) > SNAP_INTERVAL_MS * 3) {
+      lastNetSend = now;
+    } else {
+      lastNetSend += SNAP_INTERVAL_MS;
+    }
+
+    sendHostMetaIfNeeded(now, force);
+
+    netSnapSeq += 1;
+    netSnapCountWindow += 1;
+    const bin = encodeBinarySnapshot();
+    conn.send(bin);
+
+    // Ripeti ogni evento per 5 snapshot consecutivi
+    for (let i = netEventsRing.length - 1; i >= 0; i--) {
+      netEventsRing[i].ttl -= 1;
+      if (netEventsRing[i].ttl <= 0) netEventsRing.splice(i, 1);
+    }
+  }
+
+  function applyGuestMeta(m) {
+    const g = typeof m.g === 'number' ? m.g : 0;
+    if (g < netGen) return;
+    if (g > netGen) {
+      ensureGuestInMatch(g, m.rk);
+    }
+    if (Array.isArray(m.rk)) {
+      m.rk.forEach((rk, idx) => {
+        const safe = validRosterKey(rk, DEFAULT_ROSTER[idx]);
+        if (!fighters[idx] || fighters[idx].rosterKey !== safe) {
+          const prevX = fighters[idx] ? fighters[idx].x : (STAGE_W / 2 + (idx === 0 ? -190 : 190));
+          const prevFc = fighters[idx] ? fighters[idx].facing : (idx === 0 ? 1 : -1);
+          fighters[idx] = createFighter(idx, safe, prevX, prevFc);
+        }
+      });
+    }
+    if (typeof m.bt === 'string') bannerText = m.bt;
+    if (typeof m.bs === 'string') bannerSub = m.bs;
+  }
+
+  function ensureGuestInMatch(g, rkArr) {
+    netPhase = 'match';
+    netGen = g;
+    netLocalReady = false;
+    netOppReady = false;
+    resetEndPostState();
+    netSnapBuf = [];
+    netClockInit = false;
+    healthBonus = null;
+    healthBonusUsedThisRound = false;
+    stopMenuMusic();
+    pausedByMenu = false;
+    document.getElementById('select-overlay').classList.add('hidden');
+    document.getElementById('lobby-overlay').classList.add('hidden');
+    document.getElementById('end-overlay').classList.add('hidden');
+    document.getElementById('pause-overlay').classList.add('hidden');
+    document.getElementById('shell').classList.add('in-match');
+    if (fighters.length < 2) {
+      fighters = [
+        createFighter(0, validRosterKey(rkArr && rkArr[0], selectedRoster[0] || DEFAULT_ROSTER[0]), STAGE_W / 2 - 190, 1),
+        createFighter(1, validRosterKey(rkArr && rkArr[1], selectedRoster[1] || DEFAULT_ROSTER[1]), STAGE_W / 2 + 190, -1)
+      ];
+    }
+    syncMobileLayout();
+  }
+
+  function handleGuestBinarySnapshot(raw) {
+    if (mode !== 'net-guest') return;
+    const dv = raw instanceof ArrayBuffer
+      ? new DataView(raw)
+      : new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+    if (dv.byteLength < 51 || dv.getUint8(0) !== BIN_TAG_SNAP) return;
+
+    let o = 1;
+    const g = dv.getUint16(o, true); o += 2;
+    const seq = dv.getUint32(o, true); o += 4;
+    const hostMs = dv.getUint32(o, true); o += 4;
+    const ackInSeq = dv.getUint32(o, true); o += 4;
+    if (g < netGen) return;
+
+    const rt = dv.getUint8(o); o += 1;
+    const rp = PHASE_LIST[dv.getUint8(o)] || 'fight'; o += 1;
+    const rn = dv.getUint8(o); o += 1;
+    const cx = dv.getInt16(o, true); o += 2;
+
+    const fArr = [];
+    for (let i = 0; i < 2; i++) {
+      const x = dv.getInt16(o, true); o += 2;
+      const y = dv.getInt16(o, true); o += 2;
+      const flags = dv.getUint8(o); o += 1;
+      const fc = (flags & 1) ? 1 : -1;
+      const s = STATE_LIST[(flags >> 1) & 0x0f] || 'idle';
+      const mn = MOVE_LIST[(flags >> 5) & 0x07] || null;
+      const hp = dv.getUint8(o); o += 1;
+      const thp = dv.getUint8(o); o += 1;
+      const mt = dv.getUint8(o); o += 1;
+      const r = dv.getUint8(o); o += 1;
+      const st = dv.getInt16(o, true) / 1000; o += 2;
+      const fl = dv.getUint8(o) / 100; o += 1;
+      const cc = dv.getUint8(o); o += 1;
+      const ct = dv.getUint8(o) / 100; o += 1;
+      fArr.push({ x, y, fc, hp, thp, mt, r, s, st, mn, fl, cc, ct });
+    }
+
+    const hasHb = dv.getUint8(o); o += 1;
+    let hb = null;
+    if (hasHb) {
+      const hbx = dv.getInt16(o, true); o += 2;
+      const hby = dv.getInt16(o, true); o += 2;
+      const hbl = dv.getUint16(o, true) / 100; o += 2;
+      hb = { x: hbx, y: hby, life: hbl, maxLife: 8.0 };
+    }
+
+    const prCount = dv.getUint8(o); o += 1;
+    const pr = [];
+    for (let i = 0; i < prCount; i++) {
+      const id = dv.getUint16(o, true); o += 2;
+      const px = dv.getInt16(o, true); o += 2;
+      const py = dv.getInt16(o, true); o += 2;
+      const kIdx = dv.getUint8(o); o += 1;
+      const dir = dv.getUint8(o) ? 1 : -1; o += 1;
+      const kind = PROJ_KINDS[kIdx] || PROJ_KINDS[0];
+      const sty = PROJ_STYLE_BY_KIND[kind] || { color: '#fff', core: '#fff' };
+      pr.push({ id, x: px, y: py, dir, color: sty.color, core: sty.core, kind });
+    }
+
+    const evCount = dv.getUint8(o); o += 1;
+    const evs = [];
+    for (let i = 0; i < evCount; i++) {
+      const id = dv.getUint16(o, true); o += 2;
+      const typeIdx = dv.getUint8(o); o += 1;
+      const ex = dv.getInt16(o, true); o += 2;
+      const ey = dv.getInt16(o, true); o += 2;
+      const a = dv.getUint8(o); o += 1;
+      const b = dv.getUint8(o); o += 1;
+      evs.push({ id, typeIdx, x: ex, y: ey, a, b });
+    }
+
+    if (netPhase !== 'match' || g > netGen) {
+      ensureGuestInMatch(g, null);
+    }
+
+    // Esegui gli eventi affidabili una volta sola (anche se lo snapshot fosse fuori ordine)
+    for (let i = 0; i < evs.length; i++) executeNetEvent(evs[i]);
+
+    // Scarta snapshot vecchi / fuori ordine
+    if (seq <= netLastSnapSeq) return;
+    netLastSnapSeq = seq;
+    netLastHostMs = hostMs;
+    netSnapCountWindow += 1;
+
+    const now = performance.now();
+    if (ackInSeq > 0 && netInSendTimes.has(ackInSeq)) {
+      const rtt = now - netInSendTimes.get(ackInSeq);
+      netInSendTimes.delete(ackInSeq);
+      updateRttSample(rtt);
+    }
+    if (netLastSnapRecvMs > 0) {
+      const arrivalGap = now - netLastSnapRecvMs;
+      const jitterSample = Math.abs(arrivalGap - SNAP_INTERVAL_MS);
+      if (netRttMs === 0) netJitterMs += (jitterSample - netJitterMs) * 0.125;
+    }
+    netLastSnapRecvMs = now;
+
+    const offsetSample = now - hostMs;
+    if (!netClockInit || Math.abs(offsetSample - netClockOffsetMs) > 250) {
+      netClockOffsetMs = offsetSample;
+      netClockInit = true;
+    } else {
+      netClockOffsetMs += (offsetSample - netClockOffsetMs) * 0.08;
+    }
+
+    netSnapBuf.push({ seq, hostMs, recvMs: now, rt, rp, rn, cx, f: fArr, pr, hb });
+    if (netSnapBuf.length > 16) netSnapBuf.shift();
+
+    // Applica subito le transizioni discrete di fine partita
+    const prevPhase = roundPhase;
+    if (rp === 'over' && prevPhase !== 'over') {
+      roundPhase = 'over';
+      fArr.forEach((d, idx) => { if (fighters[idx]) fighters[idx].rounds = d.r; });
+      showEndScreen();
+    } else if (rp !== 'over') {
+      const endOv = document.getElementById('end-overlay');
+      if (!endOv.classList.contains('hidden')) {
+        endOv.classList.add('hidden');
+        syncMobileLayout();
+      }
+    }
+  }
+
+  function applyDiscreteFromSnap(snap) {
+    roundTimer = snap.rt;
+    roundPhase = snap.rp;
+    roundNum = snap.rn;
+    healthBonus = snap.hb ? { x: snap.hb.x, y: snap.hb.y, life: snap.hb.life, maxLife: 8.0 } : null;
+    for (let idx = 0; idx < 2; idx++) {
+      const d = snap.f[idx];
+      const f = fighters[idx];
+      if (!f || !d) continue;
+      f.facing = d.fc;
+      f.hp = d.hp;
+      f.trailHp = d.thp;
+      f.meter = d.mt;
+      f.rounds = d.r;
+      f.state = d.s;
+      f.moveName = d.mn;
+      f.flashTimer = d.fl;
+      f.comboCount = d.cc || 0;
+      f.comboTimer = d.ct || 0;
+    }
+  }
+
+  function renderGuestInterpolated(now) {
+    if (mode !== 'net-guest' || netPhase !== 'match' || netSnapBuf.length === 0 || fighters.length < 2) return;
+
+    const interpDelayMs = Math.max(40, Math.min(60, 40 + netJitterMs * 0.5));
+    const renderHostMs = (now - netClockOffsetMs) - interpDelayMs;
+    const len = netSnapBuf.length;
+    const last = netSnapBuf[len - 1];
+
+    // Caso 1: renderHostMs dentro la finestra del buffer -> interpola fra A e B
+    if (len >= 2 && renderHostMs <= last.hostMs) {
+      let idxB = len - 1;
+      for (let i = 1; i < len; i++) {
+        if (netSnapBuf[i].hostMs >= renderHostMs) { idxB = i; break; }
+      }
+      const A = netSnapBuf[idxB - 1];
+      const B = netSnapBuf[idxB];
+      applyDiscreteFromSnap(B);
+
+      const discont = (A.rn !== B.rn) || (A.rp !== B.rp) || (B.hostMs <= A.hostMs);
+      const t = discont ? 1 : Math.max(0, Math.min(1, (renderHostMs - A.hostMs) / (B.hostMs - A.hostMs)));
+
+      cameraX = (discont || Math.abs(B.cx - A.cx) > 140) ? B.cx : (A.cx + (B.cx - A.cx) * t);
+
+      for (let i = 0; i < 2; i++) {
+        const f = fighters[i];
+        const fa = A.f[i], fb = B.f[i];
+        const bigJump = discont || Math.abs(fb.x - fa.x) > 110 || Math.abs(fb.y - fa.y) > 110;
+        if (bigJump) {
+          f.x = fb.x;
+          f.y = fb.y;
+          f.stateTime = fb.st;
+        } else {
+          f.x = fa.x + (fb.x - fa.x) * t;
+          f.y = fa.y + (fb.y - fa.y) * t;
+          f.stateTime = (fa.s === fb.s && fa.mn === fb.mn && fb.st >= fa.st)
+            ? (fa.st + (fb.st - fa.st) * t)
+            : fb.st;
+        }
+      }
+
+      projectiles = B.pr.map((pb) => {
+        if (!discont && pb.id) {
+          const pa = A.pr.find(p => p.id === pb.id);
+          if (pa && Math.abs(pb.x - pa.x) < 160 && Math.abs(pb.y - pa.y) < 120) {
+            return Object.assign({}, pb, {
+              x: pa.x + (pb.x - pa.x) * t,
+              y: pa.y + (pb.y - pa.y) * t
+            });
+          }
+        }
+        return Object.assign({}, pb);
+      });
+      return;
+    }
+
+    // Caso 2: mancano snapshot nuovi -> estrapola al massimo 80 ms, poi resta fermo
+    applyDiscreteFromSnap(last);
+    const overMs = Math.max(0, renderHostMs - last.hostMs);
+    const extrapMs = Math.min(80, overMs);
+    const prev = len >= 2 ? netSnapBuf[len - 2] : null;
+    const canExtrap = prev && extrapMs > 0 && prev.rn === last.rn && prev.rp === last.rp &&
+      (last.hostMs - prev.hostMs) >= 10 && (last.hostMs - prev.hostMs) <= 120;
+
+    if (!canExtrap) {
+      cameraX = last.cx;
+      for (let i = 0; i < 2; i++) {
+        fighters[i].x = last.f[i].x;
+        fighters[i].y = last.f[i].y;
+        fighters[i].stateTime = last.f[i].st;
+      }
+      projectiles = last.pr.map(p => Object.assign({}, p));
+      return;
+    }
+
+    const dtMs = last.hostMs - prev.hostMs;
+    const k = extrapMs / dtMs;
+    cameraX = Math.abs(last.cx - prev.cx) <= 140
+      ? Math.max(0, Math.min(STAGE_W - W, last.cx + (last.cx - prev.cx) * k))
+      : last.cx;
+
+    for (let i = 0; i < 2; i++) {
+      const f = fighters[i];
+      const fa = prev.f[i], fb = last.f[i];
+      if (Math.abs(fb.x - fa.x) <= 110 && Math.abs(fb.y - fa.y) <= 110) {
+        f.x = Math.max(70, Math.min(STAGE_W - 70, fb.x + (fb.x - fa.x) * k));
+        f.y = Math.min(GROUND_Y, fb.y + (fb.y - fa.y) * k);
+        f.stateTime = (fa.s === fb.s && fa.mn === fb.mn) ? (fb.st + extrapMs / 1000) : fb.st;
+      } else {
+        f.x = fb.x; f.y = fb.y; f.stateTime = fb.st;
+      }
+    }
+
+    projectiles = last.pr.map((pb) => {
+      if (pb.id) {
+        const pa = prev.pr.find(p => p.id === pb.id);
+        if (pa && Math.abs(pb.x - pa.x) < 160 && Math.abs(pb.y - pa.y) < 120) {
+          return Object.assign({}, pb, {
+            x: pb.x + (pb.x - pa.x) * k,
+            y: pb.y + (pb.y - pa.y) * k
+          });
+        }
+      }
+      return Object.assign({}, pb);
     });
-    netEventsQueue = [];
   }
 
   function applyGuestSnapshot(s) {
-    if (mode !== 'net-guest') return; // stato dell'host valido solo durante la partita online
+    if (mode !== 'net-guest') return;
     const g = typeof s.g === 'number' ? s.g : 0;
-    if (g < netGen) return; // snapshot in ritardo di una partita precedente: ignora
+    if (g < netGen) return;
     if (netPhase !== 'match' || g > netGen) {
-      netPhase = 'match';
-      netGen = g;
-      netLocalReady = false;
-      netOppReady = false;
-      resetEndPostState();
-      healthBonus = null;
-      healthBonusUsedThisRound = false;
-      stopMenuMusic();
-      pausedByMenu = false;
-      document.getElementById('select-overlay').classList.add('hidden');
-      document.getElementById('lobby-overlay').classList.add('hidden');
-      document.getElementById('end-overlay').classList.add('hidden');
-      document.getElementById('pause-overlay').classList.add('hidden');
-      document.getElementById('shell').classList.add('in-match');
-      if (fighters.length < 2) {
-        fighters = [
-          createFighter(0, validRosterKey(s.rk && s.rk[0], DEFAULT_ROSTER[0]), STAGE_W / 2 - 190, 1),
-          createFighter(1, validRosterKey(s.rk && s.rk[1], DEFAULT_ROSTER[1]), STAGE_W / 2 + 190, -1)
-        ];
-      }
-      syncMobileLayout();
+      ensureGuestInMatch(g, s.rk);
     }
     roundTimer = s.rt;
     const prevPhase = roundPhase;
