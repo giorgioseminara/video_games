@@ -213,6 +213,11 @@
     }
     .fighter-preview.p2 { flex-direction: row-reverse; text-align: right; }
     .fighter-preview.active-slot { border-color: var(--gold); box-shadow: 0 0 14px rgba(255,204,0,0.45); }
+    .fighter-preview.locked-slot { cursor: default; opacity: 0.92; }
+    .fighter-preview.ready-slot { border-color: #2ecc51; box-shadow: 0 0 14px rgba(46,204,81,0.55); }
+    .roster-grid.locked .roster-card { opacity: 0.62; cursor: default; pointer-events: none; }
+    .select-net-status { font-size: 12px; font-weight: 700; color: #ffd966; min-height: 16px; margin: -2px 0; }
+    .select-net-status.hidden { display: none; }
     .fp-thumb {
       width: 58px; height: 58px; border-radius: 6px; background: #0a0914;
       border: 2px solid rgba(255,255,255,0.25); overflow: hidden; flex-shrink: 0;
@@ -436,6 +441,22 @@
       .pause-card { padding: 10px 14px; gap: 6px; }
       .pause-card h2 { font-size: 18px; }
     }
+    @media (max-height: 390px) {
+      #select-overlay .logo-title { font-size: 16px !important; margin-bottom: 0 !important; }
+      .select-wrap { gap: 4px; }
+      .fighter-preview { padding: 3px 6px; gap: 6px; }
+      .fp-thumb { width: 32px; height: 32px; }
+      .fp-slot { font-size: 9px; }
+      .fp-name { font-size: 13px; }
+      .fp-spec { font-size: 9px; margin-top: 0; }
+      .roster-grid { padding: 4px; gap: 5px; }
+      .roster-card { width: 72px; padding: 3px; gap: 1px; }
+      .roster-card .rc-thumb { width: 34px; height: 34px; }
+      .roster-card .rc-name { font-size: 10px; }
+      .roster-card .rc-team { display: none; }
+      .select-net-status { font-size: 11px; min-height: 14px; }
+      #select-overlay .arcade-btn { font-size: 12px; padding: 5px 12px; }
+    }
   </style>
 </head>
 <body>
@@ -503,6 +524,8 @@
         </div>
 
         <div id="roster-grid" class="roster-grid"></div>
+
+        <div id="select-net-status" class="select-net-status hidden"></div>
 
         <div class="menu-grid" style="margin-bottom: 0;">
           <button id="btn-start-fight" class="arcade-btn btn-cpu">COMBATTIMENTO!</button>
@@ -600,7 +623,7 @@
   <script src="js/heads.js?v=21"></script>
   <script src="js/arena.js"></script>
   <script src="js/net-config.js?v=2"></script>
-  <script src="js/game.js?v=72"></script>
+  <script src="js/game.js?v=73"></script>
   <script>
     // Rende il gioco installabile come app su Android (Chrome: "Installa app")
     if ('serviceWorker' in navigator) {

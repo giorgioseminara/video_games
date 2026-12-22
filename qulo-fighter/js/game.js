@@ -4508,29 +4508,34 @@
     }
 
     checkNetTimeout();
-    const isPaused = !isNetMode() && (pausedByPortrait || pausedByMenu);
-    const inHitStop = now < hitStopUntil;
-    if (!isPaused && !inHitStop && mode !== 'menu' && mode !== 'net-guest') {
-      const simScale = koSlowMo > 0 ? 0.32 : 1;
-      accum += realDt * simScale;
-      while (accum >= FIXED_DT) {
-        stepSimulation(FIXED_DT);
-        accum -= FIXED_DT;
-      }
-      if (mode === 'net-host') sendHostSnapshot();
-    } else if (mode === 'net-guest') {
-      sendGuestInput();
-      // Local particle animation on guest
-      for (let i = particles.length - 1; i >= 0; i--) {
-        const p = particles[i];
-        p.x += p.vx * realDt; p.y += p.vy * realDt;
-        if (p.shape !== 'dust') p.vy += 420 * realDt;
-        p.life -= realDt;
-        if (p.life <= 0) particles.splice(i, 1);
-      }
-      for (let i = popups.length - 1; i >= 0; i--) {
-        popups[i].y -= 36 * realDt; popups[i].life -= realDt;
-        if (popups[i].life <= 0) popups.splice(i, 1);
+    if (isNetMode() && netPhase === 'select') {
+      tickOnlineSelectSync();
+    } else {
+      const isPaused = !isNetMode() && (pausedByPortrait || pausedByMenu);
+      const inHitStop = now < hitStopUntil;
+      if (!isPaused && !inHitStop && mode !== 'menu' && mode !== 'net-guest') {
+        const simScale = koSlowMo > 0 ? 0.32 : 1;
+        accum += realDt * simScale;
+        while (accum >= FIXED_DT) {
+          stepSimulation(FIXED_DT);
+          accum -= FIXED_DT;
+        }
+        if (mode === 'net-host') sendHostSnapshot();
+      } else if (mode === 'net-guest') {
+        sendGuestInput();
+        tickGuestPostSync();
+        // Local particle animation on guest
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const p = particles[i];
+          p.x += p.vx * realDt; p.y += p.vy * realDt;
+          if (p.shape !== 'dust') p.vy += 420 * realDt;
+          p.life -= realDt;
+          if (p.life <= 0) particles.splice(i, 1);
+        }
+        for (let i = popups.length - 1; i >= 0; i--) {
+          popups[i].y -= 36 * realDt; popups[i].life -= realDt;
+          if (popups[i].life <= 0) popups.splice(i, 1);
+        }
       }
     }
 
@@ -4616,6 +4621,106 @@
   });
   let netEventsQueue = [];
   let lastNetSend = 0;
+  // Stato sincronizzato della fase online (generazione crescente decisa dall'host):
+  // protegge da pacchetti persi o in ritardo su canale reliable:false.
+  let netPhase = 'none'; // 'none' | 'select' | 'match'
+  let netGen = 0;
+  let netLocalReady = false;
+  let netOppReady = false;
+  let lastSelectSyncSend = 0;
+  let netPendingPost = null; // { g, act: 'rematch' | 'select' } (guest)
+  let lastPostSyncSend = 0;
+
+  function validRosterKey(key, fallback) {
+    return (key && ROSTER[key]) ? key : fallback;
+  }
+
+  function sendOnlineSelectSync(force) {
+    if (!isNetMode() || netPhase !== 'select' || !conn || !conn.open) return;
+    const now = performance.now();
+    if (!force && now - lastSelectSyncSend < 250) return;
+    lastSelectSyncSend = now;
+    if (mode === 'net-host') {
+      conn.send({
+        t: 'sel',
+        g: netGen,
+        p1: selectedRoster[0],
+        p2: selectedRoster[1],
+        r1: netLocalReady ? 1 : 0,
+        r2: netOppReady ? 1 : 0
+      });
+    } else if (mode === 'net-guest') {
+      conn.send({
+        t: 'gsel',
+        g: netGen,
+        p2: selectedRoster[1],
+        r2: netLocalReady ? 1 : 0
+      });
+    }
+  }
+
+  function tickOnlineSelectSync() {
+    sendOnlineSelectSync(false);
+  }
+
+  function sendGuestPostSync(force) {
+    if (mode !== 'net-guest' || netPhase !== 'match' || roundPhase !== 'over' || !netPendingPost || !conn || !conn.open) return;
+    if (netPendingPost.g !== netGen) { netPendingPost = null; return; }
+    const now = performance.now();
+    if (!force && now - lastPostSyncSend < 250) return;
+    lastPostSyncSend = now;
+    conn.send({ t: 'post', g: netPendingPost.g, act: netPendingPost.act });
+  }
+
+  function tickGuestPostSync() {
+    sendGuestPostSync(false);
+  }
+
+  function enterOnlineSelectHost(incrementGen) {
+    mode = 'net-host';
+    netPhase = 'select';
+    netGen = incrementGen ? (netGen + 1) : 1;
+    netLocalReady = false;
+    netOppReady = false;
+    netPendingPost = null;
+    selectedRoster = [
+      validRosterKey(selectedRoster[0], DEFAULT_ROSTER[0]),
+      validRosterKey(selectedRoster[1], DEFAULT_ROSTER[1])
+    ];
+    openCharacterSelect('net-host');
+    sendOnlineSelectSync(true);
+  }
+
+  function enterOnlineSelectGuest(gen, p1Key, p2Key) {
+    mode = 'net-guest';
+    netPhase = 'select';
+    netGen = gen;
+    netLocalReady = false;
+    netOppReady = false;
+    netPendingPost = null;
+    if (p1Key) selectedRoster[0] = validRosterKey(p1Key, DEFAULT_ROSTER[0]);
+    if (p2Key) selectedRoster[1] = validRosterKey(p2Key, DEFAULT_ROSTER[1]);
+    else selectedRoster[1] = validRosterKey(selectedRoster[1], DEFAULT_ROSTER[1]);
+    openCharacterSelect('net-guest');
+    sendOnlineSelectSync(true);
+  }
+
+  function startOnlineMatchFromSelect() {
+    if (mode !== 'net-host' || netPhase !== 'select') return;
+    selectedRoster = [
+      validRosterKey(selectedRoster[0], DEFAULT_ROSTER[0]),
+      validRosterKey(selectedRoster[1], DEFAULT_ROSTER[1])
+    ];
+    netGen += 1;
+    netPhase = 'match';
+    netLocalReady = false;
+    netOppReady = false;
+    netPendingPost = null;
+    document.getElementById('select-overlay').classList.add('hidden');
+    document.getElementById('end-overlay').classList.add('hidden');
+    resetMatch('net-host');
+    sendHostSnapshot(true);
+  }
 
   function emitNetEvent(type, data) {
     if (mode === 'net-host') netEventsQueue.push({ type, data });
@@ -4623,6 +4728,11 @@
 
   function closeNet() {
     netLastRecv = 0;
+    netPhase = 'none';
+    netGen = 0;
+    netLocalReady = false;
+    netOppReady = false;
+    netPendingPost = null;
     // Chiusura voluta (MENU, nuova stanza...): tolgo prima gli ascoltatori, così l'avviso
     // "Avversario/Host disconnesso" compare solo quando è l'altro giocatore a uscire.
     if (conn) { try { conn.removeAllListeners(); conn.close(); } catch (_) {} conn = null; }
@@ -4680,17 +4790,39 @@
       c.on('open', () => {
         opened = true;
         netLastRecv = performance.now();
-        setNetStatus('Sfidante connesso! Avvio match...');
+        setNetStatus('Sfidante connesso! Scelta lottatori...');
         document.getElementById('lobby-overlay').classList.add('hidden');
         document.getElementById('end-overlay').classList.add('hidden');
-        resetMatch('net-host');
+        selectedRoster = DEFAULT_ROSTER.slice();
+        enterOnlineSelectHost(false);
       });
       c.on('data', (msg) => {
         if (conn === c) netLastRecv = performance.now();
-        if (msg && msg.t === 'in') remoteGuestMask = msg.m | 0;
-        else if (msg && msg.t === 'rematch' && roundPhase === 'over') {
-          document.getElementById('end-overlay').classList.add('hidden');
-          resetMatch('net-host');
+        if (!msg) return;
+        if (msg.t === 'in' && netPhase === 'match') {
+          remoteGuestMask = msg.m | 0;
+        } else if (msg.t === 'gsel' && netPhase === 'select' && msg.g === netGen) {
+          const safeP2 = validRosterKey(msg.p2, DEFAULT_ROSTER[1]);
+          const r2 = !!msg.r2;
+          const changed = selectedRoster[1] !== safeP2 || netOppReady !== r2;
+          selectedRoster[1] = safeP2;
+          netOppReady = r2;
+          if (changed) {
+            renderSelectUI();
+            sendOnlineSelectSync(true);
+          }
+          if (netLocalReady && netOppReady) {
+            startOnlineMatchFromSelect();
+          }
+        } else if (msg.t === 'post' && netPhase === 'match' && roundPhase === 'over' && msg.g === netGen) {
+          if (msg.act === 'rematch') {
+            netGen += 1;
+            document.getElementById('end-overlay').classList.add('hidden');
+            resetMatch('net-host');
+            sendHostSnapshot(true);
+          } else if (msg.act === 'select') {
+            enterOnlineSelectHost(true);
+          }
         }
       });
       c.on('close', () => {
@@ -4764,25 +4896,34 @@
         opened = true;
         clearTimeout(failTimer);
         netLastRecv = performance.now();
-        setNetStatus('Connesso! Inizio partita...');
+        setNetStatus('Connesso! Scelta lottatori...');
         document.getElementById('lobby-overlay').classList.add('hidden');
         document.getElementById('end-overlay').classList.add('hidden');
-        fighters = [
-          createFighter(0, DEFAULT_ROSTER[0], STAGE_W / 2 - 190, 1),
-          createFighter(1, DEFAULT_ROSTER[1], STAGE_W / 2 + 190, -1)
-        ];
-        healthBonus = null;
-        healthBonusUsedThisRound = false;
-        stopMenuMusic();
-        mode = 'net-guest';
-        pausedByMenu = false;
-        document.getElementById('pause-overlay').classList.add('hidden');
-        document.getElementById('shell').classList.add('in-match'); // barra opzioni in basso come sull'host
-        syncMobileLayout();
+        selectedRoster = DEFAULT_ROSTER.slice();
+        enterOnlineSelectGuest(1, DEFAULT_ROSTER[0], DEFAULT_ROSTER[1]);
       });
       conn.on('data', (msg) => {
         netLastRecv = performance.now();
-        if (msg && msg.t === 'st') applyGuestSnapshot(msg);
+        if (!msg) return;
+        if (msg.t === 'st') {
+          applyGuestSnapshot(msg);
+        } else if (msg.t === 'sel' && mode === 'net-guest') {
+          const g = typeof msg.g === 'number' ? msg.g : 0;
+          if (g < netGen) return; // pacchetto vecchio ignorato
+          if (g > netGen || netPhase !== 'select') {
+            enterOnlineSelectGuest(g, msg.p1, msg.p2);
+            netOppReady = !!msg.r1;
+            renderSelectUI();
+            return;
+          }
+          const safeP1 = validRosterKey(msg.p1, DEFAULT_ROSTER[0]);
+          const r1 = !!msg.r1;
+          if (selectedRoster[0] !== safeP1 || netOppReady !== r1) {
+            selectedRoster[0] = safeP1;
+            netOppReady = r1;
+            renderSelectUI();
+          }
+        }
       });
       conn.on('close', () => {
         if (!opened) return; // tentativo fallito: ci pensa il timeout a spiegarlo
@@ -4815,13 +4956,14 @@
     conn.send({ t: 'in', m: packInput(inp) });
   }
 
-  function sendHostSnapshot() {
-    if (!conn || !conn.open) return;
+  function sendHostSnapshot(force) {
+    if (!conn || !conn.open || netPhase !== 'match') return;
     const now = performance.now();
-    if (now - lastNetSend < 18) return;
+    if (!force && now - lastNetSend < 18) return;
     lastNetSend = now;
     conn.send({
       t: 'st',
+      g: netGen,
       rt: Math.ceil(roundTimer),
       rp: roundPhase,
       rn: roundNum,
@@ -4844,6 +4986,31 @@
 
   function applyGuestSnapshot(s) {
     if (mode !== 'net-guest') return; // stato dell'host valido solo durante la partita online
+    const g = typeof s.g === 'number' ? s.g : 0;
+    if (g < netGen) return; // snapshot in ritardo di una partita precedente: ignora
+    if (netPhase !== 'match' || g > netGen) {
+      netPhase = 'match';
+      netGen = g;
+      netLocalReady = false;
+      netOppReady = false;
+      netPendingPost = null;
+      healthBonus = null;
+      healthBonusUsedThisRound = false;
+      stopMenuMusic();
+      pausedByMenu = false;
+      document.getElementById('select-overlay').classList.add('hidden');
+      document.getElementById('lobby-overlay').classList.add('hidden');
+      document.getElementById('end-overlay').classList.add('hidden');
+      document.getElementById('pause-overlay').classList.add('hidden');
+      document.getElementById('shell').classList.add('in-match');
+      if (fighters.length < 2) {
+        fighters = [
+          createFighter(0, validRosterKey(s.rk && s.rk[0], DEFAULT_ROSTER[0]), STAGE_W / 2 - 190, 1),
+          createFighter(1, validRosterKey(s.rk && s.rk[1], DEFAULT_ROSTER[1]), STAGE_W / 2 + 190, -1)
+        ];
+      }
+      syncMobileLayout();
+    }
     roundTimer = s.rt;
     const prevPhase = roundPhase;
     roundPhase = s.rp;
@@ -4890,10 +5057,7 @@
     document.getElementById('end-title').textContent = w.cfg.name + ' VINCE!';
     document.getElementById('end-score').textContent =
       fighters[0].cfg.name + ' ' + fighters[0].rounds + ' — ' + fighters[1].rounds + ' ' + fighters[1].cfg.name;
-    // In online i personaggi sono quelli dell'host (inviati nello snapshot): niente selezione a fine match
-    // (sul guest avvierebbe una partita locale mentre la connessione è ancora aperta).
-    const isNet = mode === 'net-host' || mode === 'net-guest';
-    document.getElementById('btn-end-select').style.display = isNet ? 'none' : '';
+    document.getElementById('btn-end-select').style.display = '';
     pausedByMenu = false;
     document.getElementById('pause-overlay').classList.add('hidden');
     document.getElementById('end-overlay').classList.remove('hidden');
@@ -4950,10 +5114,14 @@
     const grid = document.getElementById('roster-grid');
     if (!grid) return;
     const keysList = Object.keys(ROSTER);
+    const isNetSel = pendingMode === 'net-host' || pendingMode === 'net-guest';
+    const mySlot = pendingMode === 'net-guest' ? 1 : 0;
+    const p1Ready = isNetSel ? (pendingMode === 'net-host' ? netLocalReady : netOppReady) : false;
+    const p2Ready = isNetSel ? (pendingMode === 'net-guest' ? netLocalReady : netOppReady) : false;
 
     // Update VS preview cards
     [0, 1].forEach((slot) => {
-      const key = selectedRoster[slot];
+      const key = validRosterKey(selectedRoster[slot], DEFAULT_ROSTER[slot]);
       const cfg = ROSTER[key];
       const canvasEl = document.getElementById('fp-img-' + (slot + 1));
       const nameEl = document.getElementById('fp-name-' + (slot + 1));
@@ -4965,13 +5133,65 @@
       }
       if (nameEl) nameEl.textContent = cfg.name;
       if (specEl) specEl.textContent = '★ ' + cfg.specialName;
-      if (cardEl) cardEl.classList.toggle('active-slot', activeSelectSlot === slot);
+      if (cardEl) {
+        const isLockedSlot = isNetSel && slot !== mySlot;
+        const isReadySlot = isNetSel && (slot === 0 ? p1Ready : p2Ready);
+        cardEl.classList.toggle('active-slot', activeSelectSlot === slot && !isReadySlot);
+        cardEl.classList.toggle('locked-slot', isLockedSlot);
+        cardEl.classList.toggle('ready-slot', isReadySlot);
+        cardEl.title = isNetSel
+          ? (slot === mySlot ? 'La tua scelta' : 'Scelta dell\'avversario')
+          : (slot === 0 ? 'Clicca per scegliere P1' : 'Clicca per scegliere P2 / CPU');
+      }
     });
 
+    const p1Label = document.querySelector('#preview-p1 .fp-slot');
+    if (p1Label) {
+      if (isNetSel) {
+        p1Label.textContent = (pendingMode === 'net-host' ? 'TU (P1)' : 'AVVERSARIO (P1)') + (p1Ready ? ' • PRONTO ✓' : '');
+      } else {
+        p1Label.textContent = 'GIOCATORE 1 (P1)';
+      }
+    }
     const p2Label = document.getElementById('fp-slot-2');
-    if (p2Label) p2Label.textContent = pendingMode === 'cpu' ? 'AVVERSARIO (CPU)' : 'GIOCATORE 2 (P2)';
+    if (p2Label) {
+      if (isNetSel) {
+        p2Label.textContent = (pendingMode === 'net-guest' ? 'TU (P2)' : 'AVVERSARIO (P2)') + (p2Ready ? ' • PRONTO ✓' : '');
+      } else {
+        p2Label.textContent = pendingMode === 'cpu' ? 'AVVERSARIO (CPU)' : 'GIOCATORE 2 (P2)';
+      }
+    }
+
+    // Online buttons & status
+    const swapBtn = document.getElementById('btn-swap-picks');
+    if (swapBtn) swapBtn.style.display = isNetSel ? 'none' : '';
+    const startBtn = document.getElementById('btn-start-fight');
+    if (startBtn) {
+      if (isNetSel) {
+        startBtn.textContent = netLocalReady ? 'ANNULLA' : 'PRONTO';
+        startBtn.classList.toggle('btn-cpu', !netLocalReady);
+        startBtn.classList.toggle('btn-2p', netLocalReady);
+      } else {
+        startBtn.textContent = 'COMBATTIMENTO!';
+        startBtn.classList.add('btn-cpu');
+        startBtn.classList.remove('btn-2p');
+      }
+    }
+    const statusEl = document.getElementById('select-net-status');
+    if (statusEl) {
+      if (isNetSel) {
+        statusEl.classList.remove('hidden');
+        if (netLocalReady) statusEl.textContent = 'In attesa dell\'avversario...';
+        else if (netOppReady) statusEl.textContent = 'Avversario pronto! Premi PRONTO per iniziare.';
+        else statusEl.textContent = 'Scegli il tuo lottatore e premi PRONTO.';
+      } else {
+        statusEl.classList.add('hidden');
+        statusEl.textContent = '';
+      }
+    }
 
     // Build dynamic roster grid
+    grid.classList.toggle('locked', isNetSel && netLocalReady);
     grid.innerHTML = '';
     keysList.forEach((key) => {
       const cfg = ROSTER[key];
@@ -5015,11 +5235,18 @@
       card.appendChild(tm);
 
       card.onclick = () => {
+        if (isNetSel && netLocalReady) return;
         ensureAudio();
         playSfx('block');
-        selectedRoster[activeSelectSlot] = key;
-        if (activeSelectSlot === 0) activeSelectSlot = 1;
-        renderSelectUI();
+        if (isNetSel) {
+          selectedRoster[mySlot] = key;
+          renderSelectUI();
+          sendOnlineSelectSync(true);
+        } else {
+          selectedRoster[activeSelectSlot] = key;
+          if (activeSelectSlot === 0) activeSelectSlot = 1;
+          renderSelectUI();
+        }
       };
       grid.appendChild(card);
     });
@@ -5027,7 +5254,7 @@
 
   function openCharacterSelect(targetMode) {
     pendingMode = targetMode;
-    activeSelectSlot = 0;
+    activeSelectSlot = targetMode === 'net-guest' ? 1 : 0;
     pausedByMenu = false;
     document.getElementById('pause-overlay').classList.add('hidden');
     document.getElementById('shell').classList.remove('in-match');
@@ -5035,6 +5262,8 @@
     document.getElementById('end-overlay').classList.add('hidden');
     document.getElementById('lobby-overlay').classList.add('hidden');
     document.getElementById('select-mode-sub').textContent =
+      targetMode === 'net-host' ? 'ONLINE 1 VS 1 • SEI P1 (HOST)' :
+      targetMode === 'net-guest' ? 'ONLINE 1 VS 1 • SEI P2 (OSPITE)' :
       (targetMode === 'cpu' ? '1P VS CPU' : '2P LOCALE') + ' • PIAZZALE QULO';
     renderSelectUI();
     document.getElementById('select-overlay').classList.remove('hidden');
@@ -5070,9 +5299,18 @@
     ensureAudio();
     openCharacterSelect('2p');
   };
-  document.getElementById('preview-p1').onclick = () => { activeSelectSlot = 0; renderSelectUI(); };
-  document.getElementById('preview-p2').onclick = () => { activeSelectSlot = 1; renderSelectUI(); };
+  document.getElementById('preview-p1').onclick = () => {
+    if (pendingMode === 'net-host' || pendingMode === 'net-guest') return;
+    activeSelectSlot = 0;
+    renderSelectUI();
+  };
+  document.getElementById('preview-p2').onclick = () => {
+    if (pendingMode === 'net-host' || pendingMode === 'net-guest') return;
+    activeSelectSlot = 1;
+    renderSelectUI();
+  };
   document.getElementById('btn-swap-picks').onclick = () => {
+    if (pendingMode === 'net-host' || pendingMode === 'net-guest') return;
     ensureAudio();
     playSfx('block');
     selectedRoster = [selectedRoster[1], selectedRoster[0]];
@@ -5080,13 +5318,30 @@
   };
   document.getElementById('btn-start-fight').onclick = () => {
     ensureAudio();
+    if (pendingMode === 'net-host' || pendingMode === 'net-guest') {
+      playSfx('block');
+      netLocalReady = !netLocalReady;
+      renderSelectUI();
+      sendOnlineSelectSync(true);
+      if (mode === 'net-host' && netLocalReady && netOppReady) {
+        startOnlineMatchFromSelect();
+      }
+      return;
+    }
     document.getElementById('select-overlay').classList.add('hidden');
     resetMatch(pendingMode);
   };
   document.getElementById('select-back').onclick = backToMenu;
   document.getElementById('btn-end-select').onclick = () => {
     ensureAudio();
-    openCharacterSelect(mode === '2p' ? '2p' : 'cpu');
+    if (mode === 'net-host' && conn && conn.open) {
+      enterOnlineSelectHost(true);
+    } else if (mode === 'net-guest' && conn && conn.open) {
+      netPendingPost = { g: netGen, act: 'select' };
+      sendGuestPostSync(true);
+    } else {
+      openCharacterSelect(mode === '2p' ? '2p' : 'cpu');
+    }
   };
   document.getElementById('play-net').onclick = () => {
     ensureAudio();
@@ -5103,8 +5358,14 @@
   document.getElementById('btn-rematch').onclick = () => {
     document.getElementById('end-overlay').classList.add('hidden');
     if (mode === 'net-guest' && conn && conn.open) {
-      conn.send({ t: 'rematch' });
+      netPendingPost = { g: netGen, act: 'rematch' };
+      sendGuestPostSync(true);
       syncMobileLayout();
+    } else if (mode === 'net-host' && conn && conn.open) {
+      netGen += 1;
+      netPhase = 'match';
+      resetMatch('net-host');
+      sendHostSnapshot(true);
     } else {
       resetMatch(mode);
     }
