@@ -218,6 +218,25 @@
     .roster-grid.locked .roster-card { opacity: 0.62; cursor: default; pointer-events: none; }
     .select-net-status { font-size: 12px; font-weight: 700; color: #ffd966; min-height: 16px; margin: -2px 0; }
     .select-net-status.hidden { display: none; }
+    .end-net-status {
+      font-family: system-ui, sans-serif; font-size: clamp(12px, 1.8vw, 15px); font-weight: 800;
+      color: #ffd966; min-height: 20px; margin: 0 0 10px;
+      text-shadow: 0 2px 4px rgba(0,0,0,0.85);
+    }
+    .end-net-status.hidden, #btn-end-wait-more.hidden { display: none; }
+    .arcade-btn.opp-invite {
+      border-color: var(--gold);
+      box-shadow: 0 0 18px rgba(255, 204, 0, 0.85), inset 0 0 10px rgba(255, 255, 255, 0.28);
+      animation: invitePulse 1.05s ease-in-out infinite;
+    }
+    .arcade-btn.active-vote {
+      background: linear-gradient(180deg, #f39c12, #b86507);
+      border-color: #fff3b0;
+    }
+    @keyframes invitePulse {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.05); }
+    }
     .fp-thumb {
       width: 58px; height: 58px; border-radius: 6px; background: #0a0914;
       border: 2px solid rgba(255,255,255,0.25); overflow: hidden; flex-shrink: 0;
@@ -456,6 +475,10 @@
       .roster-card .rc-team { display: none; }
       .select-net-status { font-size: 11px; min-height: 14px; }
       #select-overlay .arcade-btn { font-size: 12px; padding: 5px 12px; }
+      #end-overlay .logo-title { font-size: 28px; }
+      #end-overlay .logo-edition { margin: 2px 0 6px; }
+      .end-net-status { font-size: 11px; min-height: 15px; margin: 0 0 6px; }
+      #end-overlay .arcade-btn { font-size: 12px; padding: 6px 11px; }
     }
   </style>
 </head>
@@ -573,9 +596,11 @@
       <div class="logo-sub" id="end-sub">PIAZZALE QULO • MATCH CONCLUSO</div>
       <h1 class="logo-title" id="end-title">VITTORIA!</h1>
       <div class="logo-edition" id="end-score">2 - 0</div>
+      <div id="end-net-status" class="end-net-status hidden"></div>
       <div class="menu-grid">
         <button id="btn-rematch" class="arcade-btn btn-cpu">RIVINCITA</button>
         <button id="btn-end-select" class="arcade-btn btn-2p">CAMBIA PERSONAGGI</button>
+        <button id="btn-end-wait-more" class="arcade-btn btn-net hidden">ASPETTA ANCORA</button>
         <button id="btn-end-menu" class="arcade-btn btn-sec">MENU PRINCIPALE</button>
       </div>
     </div>
@@ -623,7 +648,7 @@
   <script src="js/heads.js?v=21"></script>
   <script src="js/arena.js"></script>
   <script src="js/net-config.js?v=2"></script>
-  <script src="js/game.js?v=73"></script>
+  <script src="js/game.js?v=74"></script>
   <script>
     // Rende il gioco installabile come app su Android (Chrome: "Installa app")
     if ('serviceWorker' in navigator) {

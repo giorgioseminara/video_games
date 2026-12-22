@@ -4520,10 +4520,13 @@
           stepSimulation(FIXED_DT);
           accum -= FIXED_DT;
         }
-        if (mode === 'net-host') sendHostSnapshot();
+        if (mode === 'net-host') {
+          sendHostSnapshot();
+          if (roundPhase === 'over') tickOnlinePostSync();
+        }
       } else if (mode === 'net-guest') {
         sendGuestInput();
-        tickGuestPostSync();
+        if (roundPhase === 'over') tickOnlinePostSync();
         // Local particle animation on guest
         for (let i = particles.length - 1; i >= 0; i--) {
           const p = particles[i];
@@ -4628,11 +4631,27 @@
   let netLocalReady = false;
   let netOppReady = false;
   let lastSelectSyncSend = 0;
-  let netPendingPost = null; // { g, act: 'rematch' | 'select' } (guest)
+  let netLocalPost = null; // null | 'rematch' | 'select'
+  let netOppPost = null;   // null | 'rematch' | 'select'
+  let netLocalPostSince = 0;
+  let netPostTimedOut = false;
   let lastPostSyncSend = 0;
+  const POST_WAIT_TIMEOUT_MS = 30000;
 
   function validRosterKey(key, fallback) {
     return (key && ROSTER[key]) ? key : fallback;
+  }
+
+  function validPostAction(act) {
+    return (act === 'rematch' || act === 'select') ? act : null;
+  }
+
+  function resetEndPostState() {
+    netLocalPost = null;
+    netOppPost = null;
+    netLocalPostSince = 0;
+    netPostTimedOut = false;
+    lastPostSyncSend = 0;
   }
 
   function sendOnlineSelectSync(force) {
@@ -4663,17 +4682,91 @@
     sendOnlineSelectSync(false);
   }
 
-  function sendGuestPostSync(force) {
-    if (mode !== 'net-guest' || netPhase !== 'match' || roundPhase !== 'over' || !netPendingPost || !conn || !conn.open) return;
-    if (netPendingPost.g !== netGen) { netPendingPost = null; return; }
+  function sendOnlinePostSync(force) {
+    if (!isNetMode() || netPhase !== 'match' || roundPhase !== 'over' || !conn || !conn.open) return;
     const now = performance.now();
     if (!force && now - lastPostSyncSend < 250) return;
     lastPostSyncSend = now;
-    conn.send({ t: 'post', g: netPendingPost.g, act: netPendingPost.act });
+    if (mode === 'net-host') {
+      conn.send({ t: 'post', g: netGen, p1: netLocalPost, p2: netOppPost });
+    } else if (mode === 'net-guest') {
+      conn.send({ t: 'post', g: netGen, p2: netLocalPost });
+    }
   }
 
-  function tickGuestPostSync() {
-    sendGuestPostSync(false);
+  function tickOnlinePostSync() {
+    sendOnlinePostSync(false);
+    if (netLocalPost && !netOppPost && !netPostTimedOut && netLocalPostSince > 0 &&
+        performance.now() - netLocalPostSince >= POST_WAIT_TIMEOUT_MS) {
+      netPostTimedOut = true;
+      renderEndOnlineUI();
+    }
+  }
+
+  function renderEndOnlineUI() {
+    const isNet = isNetMode();
+    const statusEl = document.getElementById('end-net-status');
+    const rematchBtn = document.getElementById('btn-rematch');
+    const selectBtn = document.getElementById('btn-end-select');
+    const waitBtn = document.getElementById('btn-end-wait-more');
+    if (!statusEl || !rematchBtn || !selectBtn || !waitBtn) return;
+
+    if (!isNet) {
+      statusEl.classList.add('hidden');
+      statusEl.textContent = '';
+      waitBtn.classList.add('hidden');
+      rematchBtn.textContent = 'RIVINCITA';
+      rematchBtn.classList.remove('active-vote', 'opp-invite');
+      selectBtn.textContent = 'CAMBIA PERSONAGGI';
+      selectBtn.classList.remove('active-vote', 'opp-invite');
+      return;
+    }
+
+    const oppSlot = mode === 'net-host' ? 1 : 0;
+    const oppName = (fighters[oppSlot] && fighters[oppSlot].cfg && fighters[oppSlot].cfg.name) || 'AVVERSARIO';
+
+    rematchBtn.textContent = netLocalPost === 'rematch' ? 'ANNULLA' : 'RIVINCITA';
+    rematchBtn.classList.toggle('active-vote', netLocalPost === 'rematch');
+    rematchBtn.classList.toggle('opp-invite', netOppPost === 'rematch' && netLocalPost !== 'rematch');
+
+    selectBtn.textContent = netLocalPost === 'select' ? 'ANNULLA' : 'CAMBIA PERSONAGGI';
+    selectBtn.classList.toggle('active-vote', netLocalPost === 'select');
+    selectBtn.classList.toggle('opp-invite', netOppPost === 'select' && netLocalPost !== 'select');
+
+    statusEl.classList.remove('hidden');
+    const showWaitMore = !!(netLocalPost && !netOppPost && netPostTimedOut);
+    waitBtn.classList.toggle('hidden', !showWaitMore);
+
+    if (showWaitMore) {
+      statusEl.textContent = 'L\'avversario non risponde';
+    } else if (netLocalPost && !netOppPost) {
+      statusEl.textContent = 'In attesa dell\'avversario...';
+    } else if (!netLocalPost && netOppPost === 'rematch') {
+      statusEl.textContent = oppName + ' vuole la rivincita!';
+    } else if (!netLocalPost && netOppPost === 'select') {
+      statusEl.textContent = oppName + ' vuole cambiare personaggi';
+    } else if (netLocalPost && netOppPost && netLocalPost !== netOppPost) {
+      statusEl.textContent = netOppPost === 'rematch'
+        ? oppName + ' vuole la rivincita! (Tu: Cambia personaggi)'
+        : oppName + ' vuole cambiare personaggi (Tu: Rivincita)';
+    } else {
+      statusEl.textContent = '';
+    }
+  }
+
+  function tryResolveHostPostConsensus() {
+    if (mode !== 'net-host' || netPhase !== 'match' || roundPhase !== 'over') return;
+    if (!netLocalPost || netLocalPost !== netOppPost) return;
+    const agreed = netLocalPost;
+    if (agreed === 'rematch') {
+      netGen += 1;
+      resetEndPostState();
+      document.getElementById('end-overlay').classList.add('hidden');
+      resetMatch('net-host');
+      sendHostSnapshot(true);
+    } else if (agreed === 'select') {
+      enterOnlineSelectHost(true);
+    }
   }
 
   function enterOnlineSelectHost(incrementGen) {
@@ -4682,7 +4775,7 @@
     netGen = incrementGen ? (netGen + 1) : 1;
     netLocalReady = false;
     netOppReady = false;
-    netPendingPost = null;
+    resetEndPostState();
     selectedRoster = [
       validRosterKey(selectedRoster[0], DEFAULT_ROSTER[0]),
       validRosterKey(selectedRoster[1], DEFAULT_ROSTER[1])
@@ -4697,7 +4790,7 @@
     netGen = gen;
     netLocalReady = false;
     netOppReady = false;
-    netPendingPost = null;
+    resetEndPostState();
     if (p1Key) selectedRoster[0] = validRosterKey(p1Key, DEFAULT_ROSTER[0]);
     if (p2Key) selectedRoster[1] = validRosterKey(p2Key, DEFAULT_ROSTER[1]);
     else selectedRoster[1] = validRosterKey(selectedRoster[1], DEFAULT_ROSTER[1]);
@@ -4715,7 +4808,7 @@
     netPhase = 'match';
     netLocalReady = false;
     netOppReady = false;
-    netPendingPost = null;
+    resetEndPostState();
     document.getElementById('select-overlay').classList.add('hidden');
     document.getElementById('end-overlay').classList.add('hidden');
     resetMatch('net-host');
@@ -4732,7 +4825,7 @@
     netGen = 0;
     netLocalReady = false;
     netOppReady = false;
-    netPendingPost = null;
+    resetEndPostState();
     // Chiusura voluta (MENU, nuova stanza...): tolgo prima gli ascoltatori, così l'avviso
     // "Avversario/Host disconnesso" compare solo quando è l'altro giocatore a uscire.
     if (conn) { try { conn.removeAllListeners(); conn.close(); } catch (_) {} conn = null; }
@@ -4815,14 +4908,17 @@
             startOnlineMatchFromSelect();
           }
         } else if (msg.t === 'post' && netPhase === 'match' && roundPhase === 'over' && msg.g === netGen) {
-          if (msg.act === 'rematch') {
-            netGen += 1;
-            document.getElementById('end-overlay').classList.add('hidden');
-            resetMatch('net-host');
-            sendHostSnapshot(true);
-          } else if (msg.act === 'select') {
-            enterOnlineSelectHost(true);
+          const safeP2 = validPostAction(msg.p2);
+          if (netOppPost !== safeP2) {
+            netOppPost = safeP2;
+            if (safeP2) netPostTimedOut = false;
+            renderEndOnlineUI();
+            sendOnlinePostSync(true);
           }
+          tryResolveHostPostConsensus();
+        } else if (msg.t === 'leave' && netPhase === 'match' && roundPhase === 'over' && msg.g === netGen) {
+          alert('L\'avversario ha lasciato la partita');
+          backToMenu();
         }
       });
       c.on('close', () => {
@@ -4832,7 +4928,7 @@
           setNetStatus('Lo sfidante non è riuscito a collegarsi (reti diverse?). Stanza ancora aperta.');
           return;
         }
-        alert('Avversario disconnesso.');
+        alert(roundPhase === 'over' ? 'L\'avversario ha lasciato la partita' : 'Avversario disconnesso.');
         backToMenu();
       });
     });
@@ -4923,11 +5019,21 @@
             netOppReady = r1;
             renderSelectUI();
           }
+        } else if (msg.t === 'post' && mode === 'net-guest' && netPhase === 'match' && roundPhase === 'over' && msg.g === netGen) {
+          const safeP1 = validPostAction(msg.p1);
+          if (netOppPost !== safeP1) {
+            netOppPost = safeP1;
+            if (safeP1) netPostTimedOut = false;
+            renderEndOnlineUI();
+          }
+        } else if (msg.t === 'leave' && mode === 'net-guest' && netPhase === 'match' && roundPhase === 'over' && msg.g === netGen) {
+          alert('L\'avversario ha lasciato la partita');
+          backToMenu();
         }
       });
       conn.on('close', () => {
         if (!opened) return; // tentativo fallito: ci pensa il timeout a spiegarlo
-        alert('Host disconnesso.');
+        alert(roundPhase === 'over' ? 'L\'avversario ha lasciato la partita' : 'Host disconnesso.');
         backToMenu();
       });
     });
@@ -4993,7 +5099,7 @@
       netGen = g;
       netLocalReady = false;
       netOppReady = false;
-      netPendingPost = null;
+      resetEndPostState();
       healthBonus = null;
       healthBonusUsedThisRound = false;
       stopMenuMusic();
@@ -5058,6 +5164,8 @@
     document.getElementById('end-score').textContent =
       fighters[0].cfg.name + ' ' + fighters[0].rounds + ' — ' + fighters[1].rounds + ' ' + fighters[1].cfg.name;
     document.getElementById('btn-end-select').style.display = '';
+    resetEndPostState();
+    renderEndOnlineUI();
     pausedByMenu = false;
     document.getElementById('pause-overlay').classList.add('hidden');
     document.getElementById('end-overlay').classList.remove('hidden');
@@ -5332,16 +5440,37 @@
     resetMatch(pendingMode);
   };
   document.getElementById('select-back').onclick = backToMenu;
+  function toggleOnlinePostVote(act) {
+    if (!isNetMode() || netPhase !== 'match' || roundPhase !== 'over' || !conn || !conn.open) return;
+    playSfx('block');
+    if (netLocalPost === act) {
+      netLocalPost = null;
+      netLocalPostSince = 0;
+      netPostTimedOut = false;
+    } else {
+      netLocalPost = act;
+      netLocalPostSince = performance.now();
+      netPostTimedOut = false;
+    }
+    renderEndOnlineUI();
+    sendOnlinePostSync(true);
+    if (mode === 'net-host') tryResolveHostPostConsensus();
+  }
+
   document.getElementById('btn-end-select').onclick = () => {
     ensureAudio();
-    if (mode === 'net-host' && conn && conn.open) {
-      enterOnlineSelectHost(true);
-    } else if (mode === 'net-guest' && conn && conn.open) {
-      netPendingPost = { g: netGen, act: 'select' };
-      sendGuestPostSync(true);
+    if (isNetMode() && conn && conn.open) {
+      toggleOnlinePostVote('select');
     } else {
       openCharacterSelect(mode === '2p' ? '2p' : 'cpu');
     }
+  };
+  document.getElementById('btn-end-wait-more').onclick = () => {
+    ensureAudio();
+    if (!isNetMode() || !netLocalPost) return;
+    netLocalPostSince = performance.now();
+    netPostTimedOut = false;
+    renderEndOnlineUI();
   };
   document.getElementById('play-net').onclick = () => {
     ensureAudio();
@@ -5354,19 +5483,18 @@
   document.getElementById('net-join').onclick = () => joinRoom(document.getElementById('net-code-in').value);
   document.getElementById('lobby-back').onclick = backToMenu;
   document.getElementById('btn-menu-top').onclick = backToMenu;
-  document.getElementById('btn-end-menu').onclick = backToMenu;
+  document.getElementById('btn-end-menu').onclick = () => {
+    if (isNetMode() && conn && conn.open && netPhase === 'match' && roundPhase === 'over') {
+      try { conn.send({ t: 'leave', g: netGen }); } catch (_) {}
+    }
+    backToMenu();
+  };
   document.getElementById('btn-rematch').onclick = () => {
-    document.getElementById('end-overlay').classList.add('hidden');
-    if (mode === 'net-guest' && conn && conn.open) {
-      netPendingPost = { g: netGen, act: 'rematch' };
-      sendGuestPostSync(true);
-      syncMobileLayout();
-    } else if (mode === 'net-host' && conn && conn.open) {
-      netGen += 1;
-      netPhase = 'match';
-      resetMatch('net-host');
-      sendHostSnapshot(true);
+    ensureAudio();
+    if (isNetMode() && conn && conn.open) {
+      toggleOnlinePostVote('rematch');
     } else {
+      document.getElementById('end-overlay').classList.add('hidden');
       resetMatch(mode);
     }
   };
